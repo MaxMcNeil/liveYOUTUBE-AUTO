@@ -62,7 +62,7 @@ elif [[ "$SOURCE" == *Montage* ]]; then
       const chap=((yt.match(/\*\*Chapitres\*\*[^\n]*\n```\n([\s\S]*?)```/)||[])[1]||"").trim();
       fs.writeFileSync("Prerecorded_lives/input_METADATA_faceless.txt","Titre: "+titre+"\nDescription :\n"+desc+(chap?"\n\n"+chap:"")+"\n");'
     [ -s Prerecorded_lives/input_METADATA_faceless.txt ] \
-      && echo "Titre du direct : $(grep -m1 '^Titre' Prerecorded_lives/input_METADATA_faceless.txt | cut -c1-120)" \
+      && echo "Titre du direct : $(grep -m1 '^Titre' Prerecorded_lives/input_METADATA_faceless.txt | sed 's/^Titre *: *//' | cut -c1-120)" \
       || echo "::warning::Pas de titre dans le plan de montage : titre habituel conservé."
   else echo "::warning::Pas de plan de montage (PLAN.md) dans le résultat : titre habituel conservé."; fi
 else
