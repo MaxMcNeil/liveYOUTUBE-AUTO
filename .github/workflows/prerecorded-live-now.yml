@@ -2,7 +2,8 @@ name: Prerecorded_Live_Now
 
 # Lancement MANUEL (Actions > Prerecorded_Live_Now > Run workflow). Aucune planification automatique.
 #   source  = release « prerecorded-lives » de ce dépôt, OU le dernier résultat « Faceless live arabic » de Push-overlay
-#             (release out-explainer) — toujours la version VERTICALE : tu regardes la vidéo là-bas, puis tu lances ici.
+#             (release out-explainer), OU le dernier résultat de Montage LV final (dernière release touchée, titre et
+#             chapitres du plan de montage) — toujours la version VERTICALE : tu regardes la vidéo là-bas, puis tu lances ici.
 #   chaine  = fr (Le Journal du NON) ou ar (Gulf think-tank, secret YOUTUBE_STREAM_KEY_AR).
 #   quand   = « maintenant » (défaut, comme avant) OU une date et une heure : le direct est PROGRAMMÉ — l'annonce
 #             (compte à rebours) apparaît tout de suite sur la chaîne, les vidéos sont mises de côté (release
@@ -16,7 +17,7 @@ on:
       source:
         description: "Vidéos à diffuser"
         type: choice
-        options: ["release prerecorded-lives (ce dépôt)", "dernier résultat Faceless live arabic (Push-overlay)"]
+        options: ["release prerecorded-lives (ce dépôt)", "dernier résultat Faceless live arabic (Push-overlay)", "dernier résultat Montage LV final (version verticale)"]
         default: "release prerecorded-lives (ce dépôt)"
       chaine:
         description: "Chaîne YouTube du direct"

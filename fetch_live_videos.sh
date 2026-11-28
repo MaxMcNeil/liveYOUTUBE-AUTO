@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Récupère et vérifie les vidéos du direct dans Prerecorded_lives/ (source : release prerecorded-lives de ce dépôt, ou
-# dernier résultat « Faceless live arabic » de Push-overlay — version VERTICALE). Utilisé par le direct immédiat ET
+# dernier résultat « Faceless live arabic » de Push-overlay, ou dernier résultat de Montage LV final — version VERTICALE). Utilisé par le direct immédiat ET
 # par la programmation d'un direct. Variables : SOURCE, OWNER, THIS_REPO, GH_TOKEN.
 cd "$(dirname "$0")"
 set -euo pipefail
@@ -31,6 +31,40 @@ if [[ "$SOURCE" == *Faceless* ]]; then
       && mv /tmp/ytmeta/youtube-metadata.txt Prerecorded_lives/input_METADATA_faceless.txt \
       && echo "Titre du direct : $(grep -m1 -i '^Titre' Prerecorded_lives/input_METADATA_faceless.txt | cut -c1-120)"
   else echo "::warning::Pas de fiche YouTube dans le résultat Faceless : titre habituel conservé."; fi
+elif [[ "$SOURCE" == *Montage* ]]; then
+  REPO="${OWNER}/Montage-LV-final"
+  # dernière release touchée de Montage LV final qui contient une vidéo finale (A-PUBLIER-…mp4) — aucun nom à retenir
+  rel=$(gh api "repos/$REPO/releases?per_page=30" -q '[.[]|select(any(.assets[];.name|test("^A-PUBLIER-.*\\.mp4$")))]|sort_by(.published_at)|last|.tag_name // empty' 2>/dev/null || true)
+  [ -n "$rel" ] || { echo "::error::Aucun résultat Montage LV final trouvé (aucune release de $REPO avec une vidéo A-PUBLIER). Lance d'abord Montage LV final et vérifie la vidéo."; exit 1; }
+  names=$(gh api "repos/$REPO/releases/tags/$rel" -q '.assets[].name')
+  # le direct est TOUJOURS la version verticale
+  f=$(grep -E "^A-PUBLIER-.*VERTICAL.*\.mp4$" <<<"$names" | sort | tail -n1 || true)
+  [ -n "$f" ] || { echo "::error::Le dernier résultat Montage LV final ($rel) n'a pas de version VERTICALE (le direct est toujours vertical) : $(grep -E '\.mp4$' <<<"$names" | tr '\n' ' ')"; exit 1; }
+  echo "Résultat Montage LV final diffusé : $f (release $rel)"
+  pub=$(gh api "repos/$REPO/releases/tags/$rel" -q .published_at 2>/dev/null || true)
+  if [ -n "$pub" ]; then
+    age=$(( ( $(date -u +%s) - $(date -u -d "$pub" +%s) ) / 3600 ))
+    echo "Résultat publié le $pub (il y a ${age} h)."
+    [ "$age" -lt 48 ] || echo "::warning::Ce résultat Montage LV final date de plus de 2 jours : vérifie que c'est bien la vidéo voulue."
+  fi
+  busy=$(gh api "repos/$REPO/actions/runs?per_page=10" -q '[.workflow_runs[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)
+  [ "$busy" = "0" ] || echo "::warning::Un montage est en cours dans Montage LV final : la vidéo diffusée est celle du résultat PRÉCÉDENT ($f)."
+  gh release download "$rel" --repo "$REPO" --pattern "$f" --dir Prerecorded_lives --clobber
+  # titre + description + chapitres du plan de montage, posés sur le direct (même fichier que pour Faceless)
+  rm -f Prerecorded_lives/input_METADATA_faceless.txt
+  if grep -qx "PLAN.md" <<<"$names" && gh release download "$rel" --repo "$REPO" --pattern PLAN.md --dir /tmp/mlvplan --clobber; then
+    node -e '
+      const fs=require("fs"); const md=fs.readFileSync("/tmp/mlvplan/PLAN.md","utf8");
+      const yt=(md.split(/^## Pour YouTube\s*$/m)[1]||"").split(/^## /m)[0];
+      const titre=((yt.match(/\*\*Titre conseillé\*\*\s*:\s*(.+)/)||[])[1]||"").trim().slice(0,100);
+      if(!titre){process.exit(0)}
+      const desc=yt.replace(/\*\*Titre conseillé\*\*.*\n/,"").split(/\*\*Chapitres\*\*/)[0].trim();
+      const chap=((yt.match(/\*\*Chapitres\*\*[^\n]*\n```\n([\s\S]*?)```/)||[])[1]||"").trim();
+      fs.writeFileSync("Prerecorded_lives/input_METADATA_faceless.txt","Titre: "+titre+"\nDescription :\n"+desc+(chap?"\n\n"+chap:"")+"\n");'
+    [ -s Prerecorded_lives/input_METADATA_faceless.txt ] \
+      && echo "Titre du direct : $(grep -m1 '^Titre' Prerecorded_lives/input_METADATA_faceless.txt | cut -c1-120)" \
+      || echo "::warning::Pas de titre dans le plan de montage : titre habituel conservé."
+  else echo "::warning::Pas de plan de montage (PLAN.md) dans le résultat : titre habituel conservé."; fi
 else
   gh release download prerecorded-lives \
     --repo "${THIS_REPO}" \
