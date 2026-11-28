@@ -20,8 +20,8 @@ jobs:
 
       - name: Installe ffmpeg, Xvfb, et le Chromium du repo (playwright)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg xvfb x11-utils
+          { timeout 180 sudo apt-get update -qq || true; }
+          timeout 600 sudo apt-get install -y -qq ffmpeg xvfb x11-utils
           npm install
           npx playwright install --with-deps chromium
           pip install --quiet --break-system-packages playwright

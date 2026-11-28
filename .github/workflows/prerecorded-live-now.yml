@@ -93,7 +93,7 @@ jobs:
       - name: Installer les dépendances
         run: |
           npm install
-          command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
+          command -v ffmpeg >/dev/null || { { timeout 180 sudo apt-get update || true; } && timeout 600 sudo apt-get install -y ffmpeg; }
 
       - name: Télécharger les vidéos
         env:
@@ -143,7 +143,7 @@ jobs:
       - name: Installer les dépendances
         run: |
           npm install
-          command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
+          command -v ffmpeg >/dev/null || { { timeout 180 sudo apt-get update || true; } && timeout 600 sudo apt-get install -y ffmpeg; }
 
       - name: Ancien direct programmé de cette chaîne
         id: prev
@@ -292,7 +292,7 @@ jobs:
       - name: Installer les dépendances
         run: |
           npm install
-          command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
+          command -v ffmpeg >/dev/null || { { timeout 180 sudo apt-get update || true; } && timeout 600 sudo apt-get install -y ffmpeg; }
 
       - name: Reprendre les vidéos mises de côté
         id: v
