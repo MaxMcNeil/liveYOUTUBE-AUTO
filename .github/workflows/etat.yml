@@ -4,7 +4,7 @@ name: État
 # Ne modifie aucun autre workflow. Commit seulement si l'état change.
 on:
   workflow_run:
-    workflows: ["Debug_List_YouTube_Streams", "Générer la voix clonée (texte long)", "Autorisation Google (une seule fois)", "Live — Face Cam Cloné (diffusion YouTube réelle)", "Manual one-off live", "Prerecorded_Live_Now", "Test — Live Face Cam Cloné (aperçu, pas de diffusion)"]
+    workflows: ["Debug_List_YouTube_Streams", "Générer la voix clonée (texte long)", "Autorisation Google (une seule fois)", "Live — Face Cam Cloné (diffusion YouTube réelle)", "Manual one-off live", "Prerecorded_Live_Now", "Test — Live Face Cam Cloné (aperçu, pas de diffusion)", "Tableau de bord YouTube"]
     types: [completed]
   workflow_dispatch:      # aucune exécution planifiée : seulement après tes propres lancements, ou à la main
 

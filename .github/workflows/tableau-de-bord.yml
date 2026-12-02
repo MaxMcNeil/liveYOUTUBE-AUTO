@@ -1,0 +1,64 @@
+name: Tableau de bord YouTube
+
+# Ce que tes vidéos font VRAIMENT : vues, heures regardées, abonnés gagnés/perdus par vidéo, rétention (la minute où les gens
+# partent), d'où vient ton public — et des constats chiffrés. AUCUNE IA, aucun quota Gemini/Groq : seulement les statistiques
+# YouTube (gratuites). Lancement à la main uniquement.
+#
+# OÙ LIRE LE RÉSULTAT :
+#   1) directement dans ce run (onglet Summary, lisible dans l'appli GitHub) ;
+#   2) Releases → « tableau-de-bord-fr » (ou -ar) → tableau.html : la version complète avec les courbes, à ouvrir dans Brave.
+#
+# PREMIÈRE FOIS : il faut une autorisation Google qui permet de LIRE les statistiques (voir README, section
+# « Tableau de bord YouTube ») — sinon le run s'arrête tout de suite avec la marche à suivre.
+on:
+  workflow_dispatch:
+    inputs:
+      chaine:
+        description: "Quelle chaîne analyser"
+        type: choice
+        options: ["fr — Le Journal du NON", "ar — Gulf think-tank"]
+        default: "fr — Le Journal du NON"
+      periode:
+        description: "Sur combien de jours (comparé à la même durée juste avant)"
+        type: choice
+        options: ["7", "28", "90"]
+        default: "28"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tableau-${{ inputs.chaine }}
+  cancel-in-progress: true
+
+jobs:
+  tableau:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: Statistiques YouTube → tableau de bord (sans IA)
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ startsWith(inputs.chaine, 'ar') && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
+          JOURS: ${{ inputs.periode }}
+        run: |
+          [ -n "$GOOGLE_REFRESH_TOKEN" ] || { echo "::error::Autorisation Google absente pour cette chaîne (voir README, section « Tableau de bord YouTube »)."; exit 1; }
+          mkdir -p out && cd out
+          python3 ../scripts/tableau_de_bord.py
+          cat tableau.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publier tableau.html (Releases, remplacé à chaque lancement)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=tableau-de-bord-${{ startsWith(inputs.chaine, 'ar') && 'ar' || 'fr' }}
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Tableau de bord YouTube (${TAG##*-})" \
+            --notes "Remplacé à chaque lancement du workflow « Tableau de bord YouTube ». Ouvre tableau.html dans Brave." --latest=false
+          gh release upload "$TAG" out/tableau.html out/tableau.json --clobber
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "➡ Version complète avec les courbes : Releases → **$TAG** → tableau.html" >> "$GITHUB_STEP_SUMMARY"
