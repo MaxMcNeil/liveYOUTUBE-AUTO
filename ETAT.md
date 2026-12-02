@@ -5,15 +5,16 @@ Ce qui bloque, pourquoi, quand ça se débloque et quoi faire.
 <!-- workflows:start -->
 ## Workflows
 
-_Vérifié le 02/12/2026 à 11:00 (heure italienne), automatiquement à la fin de chacun de tes lancements (aucune exécution planifiée)._
+_Vérifié le 02/12/2026 à 11:03 (heure italienne), automatiquement à la fin de chacun de tes lancements (aucune exécution planifiée)._
 
 - ℹ️ **Debug_List_YouTube_Streams** : jamais lancé (ou en cours)
-- ✅ **diag-client (branche d'essai, jamais sur main)** : dernier lancement réussi (02/12 à 10:53) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46855561683)
+- ✅ **diag-client (branche d'essai, jamais sur main)** : dernier lancement réussi (02/12 à 11:01) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46855561683)
 - ✅ **Générer la voix clonée (texte long)** : dernier lancement réussi (13/10 à 19:14) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/38432661279)
 - ✅ **Autorisation Google (une seule fois)** : dernier lancement réussi (02/12 à 11:00) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46856690730)
 - ℹ️ **Live — Face Cam Cloné (diffusion YouTube réelle)** : jamais lancé (ou en cours)
 - ℹ️ **Manual one-off live** : dernier lancement annulé (29/11 à 13:25) — à la main ou remplacé par un plus récent ; dernier succès le 25/09 à 20:46 · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46262112557)
 - ✅ **Prerecorded_Live_Now** : dernier lancement réussi (01/12 à 12:43) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46625879198)
+- ✅ **Tableau de bord YouTube** : dernier lancement réussi (02/12 à 11:03) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46857115798)
 - ❌ **Test — Live Face Cam Cloné (aperçu, pas de diffusion)** : dernier lancement en échec (23/10 à 15:14, failure), 2 échecs d'affilée — dernier succès le 13/10 à 13:27 · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/39959376355)
   - **Cause** : erreur dans le programme (pas un problème de quota ni de clé) (étape « render_preview → Construit content.json (fiches synchronisées sur le vrai minutage) »)
   - **Quoi faire** : à corriger dans le code : transmets la ligne d'erreur ci-dessous
