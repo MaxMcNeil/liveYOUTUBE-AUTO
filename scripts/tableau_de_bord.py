@@ -207,6 +207,14 @@ def main():
     if src:
         top = src[0]
         C.append(f"📈 Ton public vient d'abord de : {NOMS.get(top['insightTrafficSourceType'], top['insightTrafficSourceType'])} ({top['views']} vues).")
+    # OBJECTIFS (plan de rétention du 02/12/2026) : à suivre d'un lancement à l'autre
+    if ret:
+        m10 = sum(r["a10"] for r in ret) / len(ret)
+        a30 = [r["a30s"] for r in ret if r["a30s"] is not None]
+        m30 = sum(a30) / len(a30) if a30 else None
+        C.insert(0, f"🎯 Objectifs : rétention à 10 % ≥ 30 % (actuel {m10 * 100:.0f} % {'✅' if m10 >= 0.30 else '❌'})"
+                    + ("" if m30 is None else f" · encore là à 30 s ≥ 65 % (actuel {m30 * 100:.0f} % {'✅' if m30 >= 0.65 else '❌'})")
+                    + " — moyenne des vidéos récentes.")
     if src and src[0]["insightTrafficSourceType"] == "SHORTS" and (t.get("averageViewDuration") or 0) < 60:
         C.append(f"📱 La plupart des vues viennent du flux Shorts (souvent des gens qui « swipent » en quelques secondes) : durée "
                  f"moyenne {mmss(t.get('averageViewDuration') or 0)}. Ce sont les premières secondes du direct et de chaque Short qui "
