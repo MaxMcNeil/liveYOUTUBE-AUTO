@@ -159,19 +159,22 @@ def main():
         pts = sorted((float(r["elapsedVideoTimeRatio"]), float(r["audienceWatchRatio"]), float(r.get("relativeRetentionPerformance") or 0)) for r in rows)
         def a(ratio):
             return min(pts, key=lambda p: abs(p[0] - ratio))[1]
-        r30 = a(min(1.0, 30 / dur)) if dur else None
+        # « encore là à 30 s » n'a de sens que si 30 s tombe après le 1er point de la courbe (vidéos ≤ 50 min) ; pour un live
+        # de plusieurs heures, la courbe n'a qu'un point toutes les ~1-3 min → on regarde « à 10 % » à la place
+        r30 = a(30 / dur) if dur and 30 / dur >= 0.01 else None
+        r10 = a(0.10)
         mid = a(0.5)
         # LA chute la plus forte (hors toute première seconde, où tout le monde « zappe ») : sur une fenêtre de ~3 % de la vidéo
         chute, t_chute = 0.0, None
         for k in range(len(pts) - 3):
-            if pts[k][0] * dur < 20:
+            if pts[k][0] < 0.05 or pts[k][0] * dur < 20:   # le tout début (zapping du flux Shorts / accueil) n'est pas « une fuite »
                 continue
             d = pts[k][1] - pts[k + 3][1]
             if d > chute:
                 chute, t_chute = d, pts[k + 2][0] * dur
         rel = sum(p[2] for p in pts) / len(pts)
         ret.append({"video": vid, "titre": infos[vid]["titre"], "date": infos[vid]["date"], "duree": dur, "live": infos[vid]["live"],
-                    "a30s": r30, "mi": mid, "chute": chute, "t_chute": t_chute, "relative": rel,
+                    "a30s": r30, "a10": r10, "mi": mid, "chute": chute, "t_chute": t_chute, "relative": rel,
                     "courbe": [(round(p[0], 3), round(p[1], 3)) for p in pts]})
 
     # ------------------------------------------------ sources de trafic
@@ -204,6 +207,10 @@ def main():
     if src:
         top = src[0]
         C.append(f"📈 Ton public vient d'abord de : {NOMS.get(top['insightTrafficSourceType'], top['insightTrafficSourceType'])} ({top['views']} vues).")
+    if src and src[0]["insightTrafficSourceType"] == "SHORTS" and (t.get("averageViewDuration") or 0) < 60:
+        C.append(f"📱 La plupart des vues viennent du flux Shorts (souvent des gens qui « swipent » en quelques secondes) : durée "
+                 f"moyenne {mmss(t.get('averageViewDuration') or 0)}. Ce sont les premières secondes du direct et de chaque Short qui "
+                 "décident : le choc tout de suite, à l'image ET au son.")
     lives = [r for r in ret if r["live"]]
     autres = [r for r in ret if not r["live"]]
     if lives and autres:
@@ -225,13 +232,13 @@ def main():
     L += [f"- {c}" for c in C]
     L += ["", "## Vidéos (par vues)", "", "| Vidéo | Vues | % regardé | Abonnés +/− | Clic miniature |", "|---|---|---|---|---|"]
     for v in vids[:15]:
-        L.append(f"| {html.escape(v['titre'][:55])}{' 🔴' if v.get('live') else ''} | {v['views']} | {v.get('averageViewPercentage', 0):.0f} % | "
+        L.append(f"| {v['titre'][:55].replace('|', '/')}{' 🔴' if v.get('live') else ''} | {v['views']} | {v.get('averageViewPercentage', 0):.0f} % | "
                  f"+{v.get('subscribersGained', 0)} / −{v.get('subscribersLost', 0)} | "
                  f"{'' if v.get('ctr') is None else f'{v['ctr'] * 100:.1f} %'} |")
     if ret:
-        L += ["", "## Rétention des vidéos récentes", "", "| Vidéo | Encore là à 30 s | À mi-vidéo | Grosse fuite |", "|---|---|---|---|"]
+        L += ["", "## Rétention des vidéos récentes", "", "| Vidéo | Encore là à 30 s | À 10 % | À mi-vidéo | Grosse fuite |", "|---|---|---|---|---|"]
         for r in ret:
-            L.append(f"| {html.escape(r['titre'][:55])} | {'' if r['a30s'] is None else f'{r['a30s'] * 100:.0f} %'} | {r['mi'] * 100:.0f} % | "
+            L.append(f"| {r['titre'][:55].replace('|', '/')} | {'—' if r['a30s'] is None else f'{r['a30s'] * 100:.0f} %'} | {r['a10'] * 100:.0f} % | {r['mi'] * 100:.0f} % | "
                      f"{'' if not r['t_chute'] else f'{mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} pts)'} |")
     open("tableau.md", "w").write("\n".join(L) + "\n")
 
@@ -245,7 +252,7 @@ def main():
                 f'<path d="{d}" class="l"/></svg>')
     cartes = "".join(
         f'<div class="card"><b>{html.escape(r["titre"])}</b>{" 🔴 live" if r["live"] else ""}<br><small>{r["date"]} · {mmss(r["duree"])}</small>'
-        f'{courbe(r["courbe"])}<small>à 30 s : {"" if r["a30s"] is None else f"{r["a30s"] * 100:.0f} %"} · mi-vidéo : {r["mi"] * 100:.0f} %'
+        f'{courbe(r["courbe"])}<small>{"" if r["a30s"] is None else f"à 30 s : {r["a30s"] * 100:.0f} % · "}à 10 % : {r["a10"] * 100:.0f} % · mi-vidéo : {r["mi"] * 100:.0f} %'
         f'{"" if not r["t_chute"] else f" · grosse fuite vers <b>{mmss(r["t_chute"])}</b>"}</small></div>' for r in ret)
     lignes = "".join(
         f'<tr><td>{html.escape(v["titre"][:70])}{" 🔴" if v.get("live") else ""}</td><td>{v["views"]}</td><td>{v.get("averageViewPercentage", 0):.0f} %</td>'
