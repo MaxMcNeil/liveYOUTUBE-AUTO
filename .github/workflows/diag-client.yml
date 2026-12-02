@@ -1,0 +1,22 @@
+name: diag-client (branche d'essai, jamais sur main)
+on:
+  push:
+    branches: [diag-client]
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - env:
+          CID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CSEC: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          RT: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          RTA: ${{ secrets.GOOGLE_REFRESH_TOKEN_AR }}
+        run: |
+          echo "NUMERO_PROJET=${CID%%-*}"
+          echo "FIN_ID=$(printf '%s' "$CID" | sed 's/.apps.googleusercontent.com//' | tail -c 7)"
+          for n in FR AR; do t=$RT; [ $n = AR ] && t=$RTA
+            [ -z "$t" ] && { echo "$n: pas d'autorisation"; continue; }
+            R=$(curl -s -X POST https://oauth2.googleapis.com/token -d client_id="$CID" -d client_secret="$CSEC" -d refresh_token="$t" -d grant_type=refresh_token)
+            echo "$n: $(echo "$R" | jq -r 'if .access_token then "AUTORISATION OK, droits = " + .scope else "REFUSEE : " + (.error // "?") end')"
+          done
