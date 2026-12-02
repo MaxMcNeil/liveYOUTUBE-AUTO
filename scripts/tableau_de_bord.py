@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Tableau de bord YouTube — AUCUNE IA, aucun quota Gemini/Groq : seulement les API YouTube (Data + Analytics), gratuites.
+
+Ce qu'il mesure, sur la période choisie (et la période précédente pour comparer) :
+  - la chaîne : vues, heures regardées, durée moyenne, abonnés gagnés / perdus ;
+  - chaque vidéo : vues, % moyen regardé, abonnés gagnés / perdus, taux de clic de la miniature (si l'API le donne) ;
+  - la RÉTENTION des vidéos récentes : % encore là à 30 s, à mi-vidéo, et LA MINUTE où le plus de gens partent ;
+  - d'où vient le public (recherche, suggestions, Shorts, notifications…).
+Et il en tire des constats simples, chiffrés, sans IA (règles fixes).
+
+Sorties : tableau.html (à ouvrir sur le téléphone), tableau.md (résumé du run GitHub), tableau.json (données brutes).
+"""
+import datetime as dt
+import html
+import json
+import os
+import sys
+
+import requests
+
+API_A = "https://youtubeanalytics.googleapis.com/v2/reports"
+API_D = "https://www.googleapis.com/youtube/v3"
+JOURS = int(os.environ.get("JOURS", "28"))
+CHAINE = os.environ.get("CHAINE_NOM", "ta chaîne")
+N_RETENTION = int(os.environ.get("N_RETENTION", "10"))
+
+
+def jeton():
+    r = requests.post("https://oauth2.googleapis.com/token", data={
+        "client_id": os.environ["GOOGLE_CLIENT_ID"], "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+        "refresh_token": os.environ["GOOGLE_REFRESH_TOKEN"], "grant_type": "refresh_token"}, timeout=30)
+    j = r.json()
+    if "access_token" not in j:
+        sys.exit(f"::error::Autorisation Google refusée ({j.get('error')}: {j.get('error_description')}). Refais l'autorisation "
+                 "(README, section « Tableau de bord ») avec le lien qui contient yt-analytics.readonly.")
+    scopes = j.get("scope", "")
+    if "yt-analytics" not in scopes:
+        sys.exit("::error::L'autorisation Google actuelle ne permet pas de lire les statistiques (il manque yt-analytics.readonly). "
+                 "Refais l'autorisation une fois avec le NOUVEAU lien du README (section « Tableau de bord ») : le direct "
+                 "continuera de marcher, le lien garde aussi l'accès YouTube.")
+    return j["access_token"]
+
+
+TOK = None
+
+
+def get(url, **params):
+    r = requests.get(url, params=params, headers={"Authorization": f"Bearer {TOK}"}, timeout=60)
+    if r.status_code == 403 and ("accessNotConfigured" in r.text or "has not been used in project" in r.text):
+        sys.exit("::error::L'API « YouTube Analytics API » n'est pas activée dans ton projet Google Cloud. Console Google Cloud → "
+                 "API et services → Bibliothèque → « YouTube Analytics API » → Activer, puis relance.")
+    return r
+
+
+def rapport(debut, fin, metrics, **kw):
+    r = get(API_A, ids="channel==MINE", startDate=debut, endDate=fin, metrics=metrics, **kw)
+    if r.status_code != 200:
+        return None, r.text[:300]
+    j = r.json()
+    cols = [c["name"] for c in j.get("columnHeaders", [])]
+    return [dict(zip(cols, row)) for row in j.get("rows", []) or []], None
+
+
+def iso_duree(s):
+    import re
+    m = re.match(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", s or "")
+    if not m:
+        return 0
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + se
+
+
+def mmss(s):
+    s = int(round(s))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def pct(a, b):
+    return None if not b else (a - b) / b * 100
+
+
+def fleche(v):
+    if v is None:
+        return ""
+    return f" ({'+' if v >= 0 else ''}{v:.0f} %)"
+
+
+def main():
+    global TOK
+    TOK = jeton()
+    aujourd = dt.date.today()
+    fin = aujourd - dt.timedelta(days=1)          # les statistiques YouTube arrivent avec 1 à 3 jours de retard
+    debut = fin - dt.timedelta(days=JOURS - 1)
+    fin0 = debut - dt.timedelta(days=1)
+    debut0 = fin0 - dt.timedelta(days=JOURS - 1)
+    D = lambda d: d.isoformat()
+
+    # ------------------------------------------------ vidéos de la chaîne (titres, durées, dates)
+    ch = get(f"{API_D}/channels", part="contentDetails,snippet,statistics", mine="true").json()
+    if not ch.get("items"):
+        sys.exit("::error::Aucune chaîne trouvée pour cette autorisation Google.")
+    ch = ch["items"][0]
+    nom = ch["snippet"]["title"]
+    abonnes = int(ch["statistics"].get("subscriberCount", 0))
+    uploads = ch["contentDetails"]["relatedPlaylists"]["uploads"]
+    ids, tok = [], None
+    while len(ids) < 200:
+        p = {"part": "contentDetails", "playlistId": uploads, "maxResults": 50}
+        if tok:
+            p["pageToken"] = tok
+        j = get(f"{API_D}/playlistItems", **p).json()
+        ids += [x["contentDetails"]["videoId"] for x in j.get("items", [])]
+        tok = j.get("nextPageToken")
+        if not tok:
+            break
+    infos = {}
+    for k in range(0, len(ids), 50):
+        j = get(f"{API_D}/videos", part="snippet,contentDetails,liveStreamingDetails", id=",".join(ids[k:k + 50])).json()
+        for v in j.get("items", []):
+            infos[v["id"]] = {"titre": v["snippet"]["title"], "date": v["snippet"]["publishedAt"][:10],
+                              "duree": iso_duree(v["contentDetails"].get("duration")),
+                              "live": "liveStreamingDetails" in v}
+
+    # ------------------------------------------------ chaîne : période vs période précédente
+    M = "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost"
+    tot, e1 = rapport(D(debut), D(fin), M)
+    tot0, _ = rapport(D(debut0), D(fin0), M)
+    t = (tot or [{}])[0] if tot else {}
+    t0 = (tot0 or [{}])[0] if tot0 else {}
+    if e1:
+        print(f"::warning::totaux indisponibles : {e1}")
+
+    # ------------------------------------------------ par vidéo
+    MV = "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,subscribersLost"
+    vids, e2 = rapport(D(debut), D(fin), MV, dimensions="video", sort="-views", maxResults=50)
+    vids = vids or []
+    if e2:
+        print(f"::warning::statistiques par vidéo indisponibles : {e2}")
+    # taux de clic de la miniature : l'API ne le donne pas à toutes les chaînes → essayé, sinon « voir Studio »
+    ctr = {}
+    for mt in ("videoThumbnailImpressions,videoThumbnailImpressionsClickRate",):
+        rows, err = rapport(D(debut), D(fin), mt, dimensions="video", sort="-videoThumbnailImpressions", maxResults=50)
+        if rows:
+            ctr = {r["video"]: (r.get("videoThumbnailImpressions"), r.get("videoThumbnailImpressionsClickRate")) for r in rows}
+    for v in vids:
+        v.update(infos.get(v["video"], {"titre": v["video"], "date": "", "duree": 0, "live": False}))
+        imp, cr = ctr.get(v["video"], (None, None))
+        v["impressions"], v["ctr"] = imp, cr
+
+    # ------------------------------------------------ rétention des vidéos récentes (les plus récentes publiées)
+    recents = [i for i in ids if i in infos and infos[i]["duree"] >= 60][:N_RETENTION]
+    ret = []
+    for vid in recents:
+        rows, err = rapport("2020-01-01", D(fin), "audienceWatchRatio,relativeRetentionPerformance",
+                            dimensions="elapsedVideoTimeRatio", filters=f"video=={vid}")
+        if not rows:
+            continue
+        dur = infos[vid]["duree"]
+        pts = sorted((float(r["elapsedVideoTimeRatio"]), float(r["audienceWatchRatio"]), float(r.get("relativeRetentionPerformance") or 0)) for r in rows)
+        def a(ratio):
+            return min(pts, key=lambda p: abs(p[0] - ratio))[1]
+        r30 = a(min(1.0, 30 / dur)) if dur else None
+        mid = a(0.5)
+        # LA chute la plus forte (hors toute première seconde, où tout le monde « zappe ») : sur une fenêtre de ~3 % de la vidéo
+        chute, t_chute = 0.0, None
+        for k in range(len(pts) - 3):
+            if pts[k][0] * dur < 20:
+                continue
+            d = pts[k][1] - pts[k + 3][1]
+            if d > chute:
+                chute, t_chute = d, pts[k + 2][0] * dur
+        rel = sum(p[2] for p in pts) / len(pts)
+        ret.append({"video": vid, "titre": infos[vid]["titre"], "date": infos[vid]["date"], "duree": dur, "live": infos[vid]["live"],
+                    "a30s": r30, "mi": mid, "chute": chute, "t_chute": t_chute, "relative": rel,
+                    "courbe": [(round(p[0], 3), round(p[1], 3)) for p in pts]})
+
+    # ------------------------------------------------ sources de trafic
+    src, _ = rapport(D(debut), D(fin), "views,estimatedMinutesWatched", dimensions="insightTrafficSourceType", sort="-views")
+    src = src or []
+    NOMS = {"YT_SEARCH": "Recherche YouTube", "RELATED_VIDEO": "Suggestions (à côté d'autres vidéos)", "BROWSE": "Accueil / abonnements",
+            "SHORTS": "Flux Shorts", "NOTIFICATION": "Notifications", "EXT_URL": "Liens externes", "PLAYLIST": "Playlists",
+            "YT_CHANNEL": "Page de la chaîne", "SUBSCRIBER": "Abonnés (flux)", "NO_LINK_OTHER": "Direct / inconnu",
+            "END_SCREEN": "Écrans de fin", "YT_OTHER_PAGE": "Autres pages YouTube", "HASHTAGS": "Hashtags", "LIVE_REDIRECT": "Redirection de direct"}
+
+    # ------------------------------------------------ constats (règles fixes, chiffrées, sans IA)
+    C = []
+    gain = (t.get("subscribersGained") or 0) - (t.get("subscribersLost") or 0)
+    gain0 = (t0.get("subscribersGained") or 0) - (t0.get("subscribersLost") or 0)
+    C.append(f"Abonnés : {'+' if gain >= 0 else ''}{gain} net sur {JOURS} jours (période précédente : {'+' if gain0 >= 0 else ''}{gain0}).")
+    pertes = [v for v in vids if (v.get("subscribersLost") or 0) > (v.get("subscribersGained") or 0) and (v.get("subscribersLost") or 0) >= 2]
+    for v in pertes[:3]:
+        C.append(f"⚠ « {v['titre'][:60]} » fait PERDRE des abonnés ({v['subscribersGained']} gagnés, {v['subscribersLost']} perdus) : ton, sujet ou promesse du titre à revoir.")
+    for r in ret:
+        if r["a30s"] is not None and r["a30s"] < 0.55:
+            C.append(f"⚠ « {r['titre'][:60]} » : seulement {r['a30s'] * 100:.0f} % encore là à 30 s → l'ouverture ne tient pas la promesse de la miniature (le choc d'abord).")
+        if r["t_chute"] and r["chute"] >= 0.08:
+            C.append(f"✂ « {r['titre'][:60]} » : la plus grosse fuite est vers {mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} points) → regarde ce passage.")
+    if ctr:
+        faibles = [v for v in vids if v.get("ctr") is not None and (v.get("impressions") or 0) >= 500 and v["ctr"] < 0.03]
+        for v in faibles[:3]:
+            C.append(f"🖼 « {v['titre'][:60]} » : taux de clic {v['ctr'] * 100:.1f} % pour {v['impressions']} affichages → miniature/titre à changer (Studio : « Tester et comparer »).")
+    else:
+        C.append("🖼 Le taux de clic des miniatures n'est pas fourni par l'API pour ta chaîne : regarde-le dans YouTube Studio → Statistiques → Audience/Couverture.")
+    if src:
+        top = src[0]
+        C.append(f"📈 Ton public vient d'abord de : {NOMS.get(top['insightTrafficSourceType'], top['insightTrafficSourceType'])} ({top['views']} vues).")
+    lives = [r for r in ret if r["live"]]
+    autres = [r for r in ret if not r["live"]]
+    if lives and autres:
+        ml = sum(r["mi"] for r in lives) / len(lives)
+        ma = sum(r["mi"] for r in autres) / len(autres)
+        C.append(f"🎙 Rétention à mi-parcours : lives {ml * 100:.0f} % contre vidéos {ma * 100:.0f} %.")
+
+    data = {"chaine": nom, "abonnes": abonnes, "periode": [D(debut), D(fin)], "precedente": [D(debut0), D(fin0)],
+            "totaux": t, "totaux_precedents": t0, "videos": vids, "retention": ret, "sources": src, "constats": C}
+    json.dump(data, open("tableau.json", "w"), ensure_ascii=False, indent=1)
+
+    # ------------------------------------------------ résumé du run (lisible dans l'appli GitHub)
+    h = lambda m: (t.get(m) or 0)
+    h0 = lambda m: (t0.get(m) or 0)
+    L = [f"# 📊 {nom} — {JOURS} derniers jours ({D(debut)} → {D(fin)})", "",
+         f"**{abonnes} abonnés** · vues {h('views')}{fleche(pct(h('views'), h0('views')))} · "
+         f"heures regardées {h('estimatedMinutesWatched') / 60:.0f}{fleche(pct(h('estimatedMinutesWatched'), h0('estimatedMinutesWatched')))} · "
+         f"durée moyenne {mmss(h('averageViewDuration'))}", "", "## Ce qu'il faut retenir", ""]
+    L += [f"- {c}" for c in C]
+    L += ["", "## Vidéos (par vues)", "", "| Vidéo | Vues | % regardé | Abonnés +/− | Clic miniature |", "|---|---|---|---|---|"]
+    for v in vids[:15]:
+        L.append(f"| {html.escape(v['titre'][:55])}{' 🔴' if v.get('live') else ''} | {v['views']} | {v.get('averageViewPercentage', 0):.0f} % | "
+                 f"+{v.get('subscribersGained', 0)} / −{v.get('subscribersLost', 0)} | "
+                 f"{'' if v.get('ctr') is None else f'{v['ctr'] * 100:.1f} %'} |")
+    if ret:
+        L += ["", "## Rétention des vidéos récentes", "", "| Vidéo | Encore là à 30 s | À mi-vidéo | Grosse fuite |", "|---|---|---|---|"]
+        for r in ret:
+            L.append(f"| {html.escape(r['titre'][:55])} | {'' if r['a30s'] is None else f'{r['a30s'] * 100:.0f} %'} | {r['mi'] * 100:.0f} % | "
+                     f"{'' if not r['t_chute'] else f'{mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} pts)'} |")
+    open("tableau.md", "w").write("\n".join(L) + "\n")
+
+    # ------------------------------------------------ page HTML (téléphone), courbes en SVG, sans aucune bibliothèque
+    def courbe(pts, w=320, hh=90):
+        if not pts:
+            return ""
+        top = max(1.0, max(p[1] for p in pts))
+        d = " ".join(f"{'M' if k == 0 else 'L'}{p[0] * w:.1f},{hh - p[1] / top * hh:.1f}" for k, p in enumerate(pts))
+        return (f'<svg viewBox="0 0 {w} {hh}" class="c"><line x1="0" y1="{hh / 2}" x2="{w}" y2="{hh / 2}" class="g"/>'
+                f'<path d="{d}" class="l"/></svg>')
+    cartes = "".join(
+        f'<div class="card"><b>{html.escape(r["titre"])}</b>{" 🔴 live" if r["live"] else ""}<br><small>{r["date"]} · {mmss(r["duree"])}</small>'
+        f'{courbe(r["courbe"])}<small>à 30 s : {"" if r["a30s"] is None else f"{r["a30s"] * 100:.0f} %"} · mi-vidéo : {r["mi"] * 100:.0f} %'
+        f'{"" if not r["t_chute"] else f" · grosse fuite vers <b>{mmss(r["t_chute"])}</b>"}</small></div>' for r in ret)
+    lignes = "".join(
+        f'<tr><td>{html.escape(v["titre"][:70])}{" 🔴" if v.get("live") else ""}</td><td>{v["views"]}</td><td>{v.get("averageViewPercentage", 0):.0f} %</td>'
+        f'<td>+{v.get("subscribersGained", 0)} / −{v.get("subscribersLost", 0)}</td><td>{"" if v.get("ctr") is None else f"{v["ctr"] * 100:.1f} %"}</td></tr>'
+        for v in vids[:30])
+    srcs = "".join(f'<tr><td>{NOMS.get(s["insightTrafficSourceType"], s["insightTrafficSourceType"])}</td><td>{s["views"]}</td></tr>' for s in src[:10])
+    page = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tableau de bord — {html.escape(nom)}</title><style>
+:root{{--bg:#0f1420;--fg:#e8ecf3;--mut:#9aa4b5;--card:#182033;--acc:#ffcf4a;--line:#2a3550}}
+body{{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;padding:16px}}
+h1{{font-size:20px;margin:0 0 4px}}h2{{font-size:16px;margin:22px 0 8px;color:var(--acc)}}small{{color:var(--mut)}}
+.k{{display:flex;flex-wrap:wrap;gap:8px}}.k div{{background:var(--card);border-radius:10px;padding:10px 12px;min-width:120px}}
+.k b{{display:block;font-size:20px}}ul{{padding-left:18px}}li{{margin:6px 0}}
+table{{width:100%;border-collapse:collapse;font-size:13px}}td,th{{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}}
+.card{{background:var(--card);border-radius:10px;padding:10px 12px;margin:8px 0}}.c{{width:100%;height:90px;display:block;margin:6px 0}}
+.l{{fill:none;stroke:var(--acc);stroke-width:2}}.g{{stroke:var(--line);stroke-dasharray:4 4}}.tw{{overflow-x:auto}}
+</style></head><body>
+<h1>📊 {html.escape(nom)}</h1><small>{JOURS} derniers jours · {D(debut)} → {D(fin)} · comparé à {D(debut0)} → {D(fin0)}</small>
+<div class="k" style="margin-top:12px">
+<div><small>Abonnés</small><b>{abonnes}</b><small>net {'+' if gain >= 0 else ''}{gain}</small></div>
+<div><small>Vues</small><b>{h('views')}</b><small>{fleche(pct(h('views'), h0('views'))).strip(' ()') or '—'}</small></div>
+<div><small>Heures regardées</small><b>{h('estimatedMinutesWatched') / 60:.0f}</b><small>{fleche(pct(h('estimatedMinutesWatched'), h0('estimatedMinutesWatched'))).strip(' ()') or '—'}</small></div>
+<div><small>Durée moyenne</small><b>{mmss(h('averageViewDuration'))}</b></div></div>
+<h2>Ce qu'il faut retenir</h2><ul>{''.join(f'<li>{html.escape(c)}</li>' for c in C)}</ul>
+<h2>Rétention des vidéos récentes</h2><small>Courbe = part du public encore là au fil de la vidéo (ligne pointillée = 50 %).</small>{cartes or '<p><small>Pas encore de données.</small></p>'}
+<h2>Vidéos (par vues)</h2><div class="tw"><table><tr><th>Vidéo</th><th>Vues</th><th>% regardé</th><th>Abonnés</th><th>Clic</th></tr>{lignes}</table></div>
+<h2>D'où vient ton public</h2><table>{srcs}</table>
+<p><small>Fait sans IA, à partir des statistiques YouTube (1 à 3 jours de retard).</small></p></body></html>"""
+    open("tableau.html", "w").write(page)
+    print("\n".join(L))
+
+
+if __name__ == "__main__":
+    main()

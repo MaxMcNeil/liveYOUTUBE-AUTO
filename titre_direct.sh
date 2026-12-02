@@ -16,4 +16,7 @@ if [ "$CHAINE" = "ar" ]; then
 else
   export GOOGLE_REFRESH_TOKEN="${TOKEN_FR:-}" YOUTUBE_STREAM_ID="${STREAM_ID_FR:-}" YOUTUBE_STREAM_KEY="${KEY_FR:-}" FALLBACK_TITLE="Le Journal du NON — en direct"
 fi
-METADATA_FILE="$META" node create_broadcast_custom.js
+# Autorisation Google refusée / expirée / changée : le direct PART QUAND MÊME (clé de flux), avec le titre réglé dans Studio
+if ! METADATA_FILE="$META" node create_broadcast_custom.js; then
+  echo "::warning::Titre et description NON posés (autorisation Google refusée ou expirée — refais « Autorisation Google (une seule fois) » pour cette chaîne). Le direct part quand même, avec le titre réglé dans YouTube Studio."
+fi

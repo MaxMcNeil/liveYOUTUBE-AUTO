@@ -113,7 +113,7 @@ normalement, simplement sans musique/voix de fond.
    du token au bout de 7 jours en statut "Testing")
 3. Construire l'URL :
    ```
-   https://accounts.google.com/o/oauth2/v2/auth?client_id=VOTRE_CLIENT_ID&redirect_uri=http://localhost:53682/oauth2callback&response_type=code&scope=https://www.googleapis.com/auth/youtube&access_type=offline&prompt=consent
+   https://accounts.google.com/o/oauth2/v2/auth?client_id=VOTRE_CLIENT_ID&redirect_uri=http://localhost:53682/oauth2callback&response_type=code&scope=https://www.googleapis.com/auth/youtube%20https://www.googleapis.com/auth/yt-analytics.readonly&access_type=offline&prompt=consent
    ```
 4. Ouvrir sur votre téléphone, autoriser, copier le `code=` dans la
    barre d'adresse (la redirection échoue à charger, c'est normal)
@@ -121,6 +121,19 @@ normalement, simplement sans musique/voix de fond.
 
 Le refresh token obtenu est permanent et s'enregistre automatiquement
 comme secret — cette étape ne se refait plus jamais.
+
+## Tableau de bord YouTube (statistiques, sans IA)
+
+Workflow **« Tableau de bord YouTube »** : vues, heures regardées, abonnés gagnés/perdus par vidéo, rétention (la minute où
+les gens partent), sources du public, et des constats chiffrés. Aucune IA, aucun quota Gemini/Groq.
+
+Une seule fois, pour qu'il puisse LIRE les statistiques :
+1. Google Cloud Console (même projet que pour le direct) → API et services → Bibliothèque → **YouTube Analytics API** → Activer.
+2. Refaire l'autorisation avec le lien de la section ci-dessus (il contient maintenant `yt-analytics.readonly` en plus de
+   `youtube` : le direct continue de marcher), puis Actions → « Autorisation Google (une seule fois) » → coller le code.
+   Pour la chaîne arabe : même chose en choisissant la chaîne Gulf think-tank sur l'écran Google, et « ar » dans le workflow.
+
+Résultat : dans le run (Summary) et dans Releases → `tableau-de-bord-fr` (ou `-ar`) → `tableau.html`.
 
 ## Outil de diagnostic — retrouver le bon YOUTUBE_STREAM_ID
 
