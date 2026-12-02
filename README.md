@@ -132,6 +132,8 @@ Une seule fois, pour qu'il puisse LIRE les statistiques :
 2. Refaire l'autorisation avec le lien de la section ci-dessus (il contient maintenant `yt-analytics.readonly` en plus de
    `youtube` : le direct continue de marcher), puis Actions → « Autorisation Google (une seule fois) » → coller le code.
    Pour la chaîne arabe : même chose en choisissant la chaîne Gulf think-tank sur l'écran Google, et « ar » dans le workflow.
+   Chaîne MONÉTISÉE (revenus, RPM par pays, vidéos qui rapportent) : ajouter `%20https://www.googleapis.com/auth/yt-analytics-monetary.readonly`
+   à la fin du scope du lien. Sans ce droit, le tableau marche quand même, sans la partie revenus.
 
 Résultat : dans le run (Summary) et dans Releases → `tableau-de-bord-fr` (ou `-ar`) → `tableau.html`.
 

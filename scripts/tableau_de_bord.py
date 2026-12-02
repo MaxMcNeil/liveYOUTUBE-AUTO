@@ -38,10 +38,19 @@ def jeton():
         sys.exit("::error::L'autorisation Google actuelle ne permet pas de lire les statistiques (il manque yt-analytics.readonly). "
                  "Refais l'autorisation une fois avec le NOUVEAU lien du README (section « Tableau de bord ») : le direct "
                  "continuera de marcher, le lien garde aussi l'accès YouTube.")
+    global ARGENT
+    ARGENT = "yt-analytics-monetary" in scopes      # chaîne monétisée + autorisation « revenus » : on lit aussi l'argent
     return j["access_token"]
 
 
 TOK = None
+ARGENT = False
+PAYS = {"SA": "Arabie saoudite", "OM": "Oman", "AE": "Émirats", "KW": "Koweït", "QA": "Qatar", "BH": "Bahreïn", "EG": "Égypte",
+        "FR": "France", "BE": "Belgique", "CH": "Suisse", "CA": "Canada", "MA": "Maroc", "DZ": "Algérie", "TN": "Tunisie",
+        "US": "États-Unis", "GB": "Royaume-Uni", "DE": "Allemagne", "IT": "Italie", "JO": "Jordanie", "IQ": "Irak", "YE": "Yémen",
+        "LB": "Liban", "SY": "Syrie", "LY": "Libye", "SD": "Soudan", "PS": "Palestine", "TR": "Turquie", "IN": "Inde", "PK": "Pakistan"}
+GCC = {"SA", "OM", "AE", "KW", "QA", "BH"}
+JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
 
 def get(url, **params):
@@ -226,8 +235,50 @@ def main():
         ma = sum(r["mi"] for r in autres) / len(autres)
         C.append(f"🎙 Rétention à mi-parcours : lives {ml * 100:.0f} % contre vidéos {ma * 100:.0f} %.")
 
+    # ------------------------------------------------ PAYS (où est ton public) et JOURS (quels jours il regarde)
+    pays, _ = rapport(D(debut), D(fin), "views,estimatedMinutesWatched,averageViewDuration,subscribersGained",
+                      dimensions="country", sort="-views", maxResults=15)
+    pays = pays or []
+    tot_v = sum(p_["views"] for p_ in pays) or 1
+    jours_, _ = rapport(D(debut), D(fin), "views,estimatedMinutesWatched", dimensions="day", sort="day")
+    par_jour = {}
+    for r_ in jours_ or []:
+        wd = dt.date.fromisoformat(r_["day"]).weekday()
+        par_jour.setdefault(wd, []).append(r_["estimatedMinutesWatched"])
+    moy_jour = {k: sum(v) / len(v) for k, v in par_jour.items() if v}
+    # ------------------------------------------------ ARGENT (seulement si la chaîne est monétisée ET l'autorisation « revenus » donnée)
+    argent = {}
+    if ARGENT:
+        tr, er = rapport(D(debut), D(fin), "estimatedRevenue,playbackBasedCpm,monetizedPlaybacks,views")
+        tr0, _ = rapport(D(debut0), D(fin0), "estimatedRevenue")
+        rp, _ = rapport(D(debut), D(fin), "estimatedRevenue,views", dimensions="country", sort="-estimatedRevenue", maxResults=10)
+        rv, _ = rapport(D(debut), D(fin), "estimatedRevenue,views", dimensions="video", sort="-estimatedRevenue", maxResults=10)
+        if tr:
+            argent = {"total": tr[0], "precedent": (tr0 or [{}])[0], "pays": rp or [], "videos": rv or []}
+            for v in argent["videos"]:
+                v["titre"] = infos.get(v["video"], {}).get("titre", v["video"])
+        elif er:
+            print(f"::warning::revenus indisponibles : {er}")
+    if pays:
+        g = sum(p_["views"] for p_ in pays if p_["country"] in GCC)
+        t3 = ", ".join(f"{PAYS.get(p_['country'], p_['country'])} {p_['views'] * 100 / tot_v:.0f} %" for p_ in pays[:3])
+        C.append(f"🌍 Pays : {t3}" + (f" — Golfe (CCG) : {g * 100 / tot_v:.0f} % des vues." if g else "."))
+    if len(moy_jour) == 7:
+        best = sorted(moy_jour, key=moy_jour.get, reverse=True)
+        C.append(f"📅 Jours où ton public regarde le plus : {JOURS_FR[best[0]]} et {JOURS_FR[best[1]]} ; le moins : {JOURS_FR[best[-1]]} "
+                 "→ garde tes directs et vidéos les plus forts pour ces jours-là.")
+    if argent:
+        R = argent["total"].get("estimatedRevenue") or 0
+        R0 = argent["precedent"].get("estimatedRevenue") or 0
+        rpm = R / max(1, argent["total"].get("views") or 1) * 1000
+        C.insert(0, f"💰 Revenus estimés : {R:.2f} $ sur {JOURS} jours{fleche(pct(R, R0))} · RPM {rpm:.2f} $ (pour 1 000 vues)"
+                    f" · CPM {argent['total'].get('playbackBasedCpm') or 0:.2f} $.")
+        for p_ in argent["pays"][:4]:
+            if p_.get("views"):
+                C.append(f"💵 {PAYS.get(p_['country'], p_['country'])} : {p_['estimatedRevenue']:.2f} $ "
+                         f"(RPM {p_['estimatedRevenue'] / p_['views'] * 1000:.2f} $).")
     data = {"chaine": nom, "abonnes": abonnes, "periode": [D(debut), D(fin)], "precedente": [D(debut0), D(fin0)],
-            "totaux": t, "totaux_precedents": t0, "videos": vids, "retention": ret, "sources": src, "constats": C}
+            "totaux": t, "totaux_precedents": t0, "videos": vids, "retention": ret, "sources": src, "constats": C, "pays": pays, "jours": moy_jour, "argent": argent}
     json.dump(data, open("tableau.json", "w"), ensure_ascii=False, indent=1)
 
     # ------------------------------------------------ résumé du run (lisible dans l'appli GitHub)
@@ -248,6 +299,16 @@ def main():
         for r in ret:
             L.append(f"| {r['titre'][:55].replace('|', '/')} | {'—' if r['a30s'] is None else f'{r['a30s'] * 100:.0f} %'} | {r['a10'] * 100:.0f} % | {r['mi'] * 100:.0f} % | "
                      f"{'' if not r['t_chute'] else f'{mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} pts)'} |")
+    if pays:
+        L += ["", "## Pays", "", "| Pays | Vues | % | Heures | Abonnés + |", "|---|---|---|---|---|"]
+        for p_ in pays[:10]:
+            L.append(f"| {PAYS.get(p_['country'], p_['country'])} | {p_['views']} | {p_['views'] * 100 / tot_v:.0f} % | "
+                     f"{p_['estimatedMinutesWatched'] / 60:.0f} | {p_.get('subscribersGained', 0)} |")
+    if argent and argent["videos"]:
+        L += ["", "## Vidéos qui rapportent le plus", "", "| Vidéo | Revenus | RPM |", "|---|---|---|"]
+        for v in argent["videos"][:10]:
+            L.append(f"| {v['titre'][:55].replace('|', '/')} | {v['estimatedRevenue']:.2f} $ | "
+                     f"{(v['estimatedRevenue'] / v['views'] * 1000) if v.get('views') else 0:.2f} $ |")
     open("tableau.md", "w").write("\n".join(L) + "\n")
 
     # ------------------------------------------------ page HTML (téléphone), courbes en SVG, sans aucune bibliothèque
@@ -287,7 +348,8 @@ table{{width:100%;border-collapse:collapse;font-size:13px}}td,th{{border-bottom:
 <h2>Ce qu'il faut retenir</h2><ul>{''.join(f'<li>{html.escape(c)}</li>' for c in C)}</ul>
 <h2>Rétention des vidéos récentes</h2><small>Courbe = part du public encore là au fil de la vidéo (ligne pointillée = 50 %).</small>{cartes or '<p><small>Pas encore de données.</small></p>'}
 <h2>Vidéos (par vues)</h2><div class="tw"><table><tr><th>Vidéo</th><th>Vues</th><th>% regardé</th><th>Abonnés</th><th>Clic</th></tr>{lignes}</table></div>
-<h2>D'où vient ton public</h2><table>{srcs}</table>
+<h2>D'où vient ton public</h2><table>{srcs}</table>{''.join([]) if not pays else '<h2>Pays</h2><table>' + ''.join(f'<tr><td>{PAYS.get(p_["country"], p_["country"])}</td><td>{p_["views"]}</td><td>{p_["views"] * 100 / tot_v:.0f} %</td></tr>' for p_ in pays[:10]) + '</table>'}
+{'' if not (argent and argent["videos"]) else '<h2>Vidéos qui rapportent le plus</h2><table>' + ''.join(f'<tr><td>{html.escape(v["titre"][:70])}</td><td>{v["estimatedRevenue"]:.2f} $</td></tr>' for v in argent["videos"][:10]) + '</table>'}
 <p><small>Fait sans IA, à partir des statistiques YouTube (1 à 3 jours de retard).</small></p></body></html>"""
     open("tableau.html", "w").write(page)
     print("\n".join(L))
