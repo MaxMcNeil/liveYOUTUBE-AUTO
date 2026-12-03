@@ -1,0 +1,83 @@
+name: Après le live (Shorts + reportages programmés)
+
+# LE LIVE RECOUPÉ TOUT SEUL — aucun cron :
+#   1) l'appli Prompteur lance ce workflow quand tu as lu la CLÔTURE (ou à la main : Run workflow → chaîne) :
+#      il attend la fin de ton direct sur YouTube, puis demande à Push-overlay de découper le replay
+#      (passages 🎬 / 📼 écrits pour ça dans le script) ;
+#   2) Push-overlay le relance quand tout est rendu (« programmer ») : chaque Short et chaque reportage part sur
+#      YouTube en PRIVÉ PROGRAMMÉ, aux meilleurs jours de ton public (tableau de bord), titre / description / mots-clés /
+#      hashtags / miniature compris. Relancer ne renvoie jamais deux fois la même vidéo.
+# Jeton : secret PUBLI_TOKEN (le même dans Push-overlay et dans l'appli Prompteur) — voir README.
+on:
+  workflow_dispatch:
+    inputs:
+      chaine:
+        description: "Quelle chaîne (le direct qui vient de se terminer)"
+        type: choice
+        options: [fr, ar]
+        default: fr
+  repository_dispatch:
+    types: [programmer-decoupe]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apres-live-${{ inputs.chaine || github.event.client_payload.chaine }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  CHAINE: ${{ inputs.chaine || github.event.client_payload.chaine }}
+  GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+  GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+  GOOGLE_REFRESH_TOKEN: ${{ (inputs.chaine || github.event.client_payload.chaine) == 'ar' && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
+  PUBLI_TOKEN: ${{ secrets.PUBLI_TOKEN }}
+  HEURE_SHORTS: ${{ (inputs.chaine || github.event.client_payload.chaine) == 'ar' && vars.HEURE_SHORTS_AR || vars.HEURE_SHORTS_FR }}
+  HEURE_REPORTAGES: ${{ (inputs.chaine || github.event.client_payload.chaine) == 'ar' && vars.HEURE_REPORTAGES_AR || vars.HEURE_REPORTAGES_FR }}
+
+jobs:
+  attendre:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q requests
+      - name: Dernier tableau de bord (ce qui marche sur ta chaîne)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "tableau-de-bord-$CHAINE" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord pour « $CHAINE » : créneaux et titres par défaut."
+      - name: Attendre la fin du direct, puis demander la découpe à Push-overlay
+        run: |
+          [ -n "$PUBLI_TOKEN" ] || { echo "::error::Secret PUBLI_TOKEN absent (voir README, « Après le live »)."; exit 1; }
+          python3 scripts/apres_live.py attendre
+
+  programmer:
+    if: github.event_name == 'repository_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q requests
+      - name: Récupérer le paquet rendu par Push-overlay
+        env:
+          GH_TOKEN: ${{ secrets.PUBLI_TOKEN }}
+          TAG: ${{ github.event.client_payload.tag }}
+          DEPOT: ${{ github.event.client_payload.depot || 'MaxMcNeil/Push-overlay' }}
+        run: |
+          mkdir -p paquet
+          gh release download "$TAG" --repo "$DEPOT" --dir paquet --clobber \
+            -p 'publication.json' -p 'programme.json' -p 'short-*.mp4' -p 'reportage-*.mp4' -p 'reportage-*.jpg' || true
+          [ -s paquet/publication.json ] || { echo "::error::publication.json introuvable dans la release $TAG de $DEPOT"; exit 1; }
+          ls -la paquet
+      - name: Envoyer sur YouTube en privé programmé
+        run: |
+          export FIN_AVANT=$(( $(date +%s) + 100*60 ))
+          python3 scripts/apres_live.py programmer
+      - name: Garder la trace de ce qui est programmé (jamais d'envoi en double)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.PUBLI_TOKEN }}
+          TAG: ${{ github.event.client_payload.tag }}
+          DEPOT: ${{ github.event.client_payload.depot || 'MaxMcNeil/Push-overlay' }}
+        run: '[ -f paquet/programme.json ] && gh release upload "$TAG" paquet/programme.json --repo "$DEPOT" --clobber || true'

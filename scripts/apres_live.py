@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""APRÈS LE LIVE — découpe et programmation automatiques des Shorts et des reportages (fr et ar).
+
+Deux étapes, lancées sans cron :
+  attendre   : lancée par l'appli Prompteur quand tu as lu la CLÔTURE. Attend que ton direct soit terminé sur YouTube,
+               puis demande à Push-overlay (Video to Shorts, formule « depuis le script ») de découper le replay ;
+               lui envoie aussi ce qui marche sur ta chaîne (tableau de bord : meilleurs titres, meilleurs jours).
+  programmer : lancée par Push-overlay quand tout est rendu. Envoie chaque Short et chaque reportage sur YouTube en
+               PRIVÉ PROGRAMMÉ (publication automatique au créneau choisi), avec titre, description (mots-clés compris),
+               hashtags, mots-clés YouTube et miniature des reportages. Jamais deux fois la même vidéo (relance sans risque).
+
+Créneaux : jours où TON public regarde le plus (tableau de bord), jamais samedi/dimanche (jours de tes directs), un seul
+envoi par créneau, à la suite de ce qui est déjà programmé sur la chaîne. Heures (modifiables par variables du dépôt) :
+  fr : Shorts 12:30, reportages 18:30 (heure de Paris) ; ar : Shorts 13:00, reportages 20:30 (heure de Riyad).
+"""
+import datetime as dt
+import json
+import os
+import sys
+import time
+from zoneinfo import ZoneInfo
+
+import requests
+
+API_D = "https://www.googleapis.com/youtube/v3"
+UP = "https://www.googleapis.com/upload/youtube/v3"
+CH = os.environ.get("CHAINE", "fr").strip().lower()[:2]
+AR = CH == "ar"
+TZ = ZoneInfo("Asia/Riyadh" if AR else "Europe/Paris")
+PARIS = ZoneInfo("Europe/Paris")
+H_SHORT = os.environ.get("HEURE_SHORTS") or ("13:00" if AR else "12:30")
+H_REP = os.environ.get("HEURE_REPORTAGES") or ("20:30" if AR else "18:30")
+SUM = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout")
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+TOK = None
+
+
+def resume(*lignes):
+    with open(SUM, "a", encoding="utf-8") as f:
+        f.write("\n".join(lignes) + "\n")
+
+
+def jeton():
+    r = requests.post("https://oauth2.googleapis.com/token", data={
+        "client_id": os.environ["GOOGLE_CLIENT_ID"], "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+        "refresh_token": os.environ["GOOGLE_REFRESH_TOKEN"], "grant_type": "refresh_token"}, timeout=30)
+    j = r.json()
+    if "access_token" not in j:
+        sys.exit(f"::error::Autorisation Google refusée ({j.get('error')}). Elle est à refaire (workflow d'autorisation habituel).")
+    if "auth/youtube" not in j.get("scope", ""):
+        sys.exit("::error::L'autorisation Google ne permet pas d'envoyer des vidéos (il manque le droit YouTube).")
+    return j["access_token"]
+
+
+def api(method, url, **kw):
+    for essai in range(4):
+        r = requests.request(method, url, headers={"Authorization": f"Bearer {TOK}", **kw.pop("headers", {})}, timeout=kw.pop("timeout", 60), **kw)
+        if r.status_code in (500, 502, 503, 504):
+            time.sleep(10 * (essai + 1))
+            continue
+        return r
+    return r
+
+
+# ------------------------------------------------------------------------------------------------------------ attendre
+def dernier_direct():
+    """Le direct le plus récent de la chaîne (en cours ou terminé) : (id, état, titre)."""
+    best = None
+    for st in ("active", "completed"):
+        r = api("GET", f"{API_D}/liveBroadcasts", params={"part": "id,snippet,status", "broadcastStatus": st, "broadcastType": "all", "maxResults": 5})
+        for b in r.json().get("items", []) if r.status_code == 200 else []:
+            t = b["snippet"].get("actualStartTime") or b["snippet"].get("scheduledStartTime") or ""
+            if not best or t > best[3]:
+                best = (b["id"], b["status"]["lifeCycleStatus"], b["snippet"]["title"], t)
+    return best
+
+
+def stats():
+    """Ce qui marche sur la chaîne, d'après le dernier tableau de bord (meilleurs titres, rétention, meilleurs jours)."""
+    try:
+        d = json.load(open("tableau.json", encoding="utf-8"))
+    except Exception:
+        return {}
+    vids = [v for v in d.get("videos", []) if v.get("titre")]
+    top = sorted(vids, key=lambda v: v.get("views") or 0, reverse=True)[:8]
+    fuite = sorted([v for v in vids if (v.get("subscribersLost") or 0) > (v.get("subscribersGained") or 0)],
+                   key=lambda v: (v.get("subscribersLost") or 0) - (v.get("subscribersGained") or 0), reverse=True)[:4]
+    jours = d.get("jours") or {}
+    return {"meilleurs": [{"titre": v["titre"][:110], "vues": v.get("views"), "pct": round(v.get("averageViewPercentage") or 0)} for v in top],
+            "a_eviter": [v["titre"][:110] for v in fuite],
+            "jours": sorted(jours, key=lambda k: jours[k], reverse=True)}
+
+
+def attendre():
+    global TOK
+    TOK = jeton()
+    limite = time.time() + float(os.environ.get("ATTENTE_MAX_MIN", "45")) * 60
+    vu = None
+    while True:
+        b = dernier_direct()
+        if b and b[1] == "complete":
+            age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(b[3].replace("Z", "+00:00"))).total_seconds() if b[3] else 0
+            if age < 24 * 3600:
+                break
+        if b and b[1] != vu:
+            print(f"Direct « {b[2]} » : {b[1]} — j'attends la fin…")
+            vu = b[1]
+        if time.time() > limite:
+            sys.exit("::error::Ton direct n'est toujours pas terminé sur YouTube après l'attente maximale : relance « Après le live » quand il l'est.")
+        time.sleep(60)
+        if time.time() > limite - 3000:
+            TOK = jeton()            # le jeton Google dure 1 h
+    vid, _, titre, _ = b
+    print(f"Direct terminé : « {titre} » (https://youtu.be/{vid})")
+    payload = {"event_type": "decoupe-live", "client_payload": {
+        "video_url": f"https://www.youtube.com/watch?v={vid}", "chaine": CH, "chaine_id": f"live-{vid}",
+        "formule": "depuis le script", "origine": f"direct « {titre[:80]} »", "stats": stats()}}
+    r = requests.post(f"https://api.github.com/repos/{os.environ.get('DEPOT_DECOUPE', 'MaxMcNeil/Push-overlay')}/dispatches",
+                      headers={"Authorization": f"Bearer {os.environ['PUBLI_TOKEN']}", "Accept": "application/vnd.github+json"},
+                      json=payload, timeout=30)
+    if r.status_code != 204:
+        sys.exit(f"::error::Push-overlay n'a pas accepté la demande de découpe (HTTP {r.status_code} : {r.text[:200]}). "
+                 "Le jeton PUBLI_TOKEN doit avoir accès à Push-overlay (Contents : Read and write).")
+    resume(f"### ✂️ Découpe demandée à Push-overlay — direct « {titre} »", f"https://youtu.be/{vid}",
+           "Les Shorts et reportages seront programmés tout seuls sur YouTube à la fin de la découpe.")
+
+
+# ------------------------------------------------------------------------------------------------------------ programmer
+def deja_programmes():
+    """Dates déjà prises (vidéos privées programmées ou publiées récemment) : jamais deux sorties au même créneau."""
+    pris = set()
+    r = api("GET", f"{API_D}/channels", params={"part": "contentDetails", "mine": "true"})
+    up = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    r = api("GET", f"{API_D}/playlistItems", params={"part": "contentDetails", "playlistId": up, "maxResults": 50})
+    ids = [x["contentDetails"]["videoId"] for x in r.json().get("items", [])]
+    if ids:
+        r = api("GET", f"{API_D}/videos", params={"part": "status,snippet", "id": ",".join(ids)})
+        for v in r.json().get("items", []):
+            t = v["status"].get("publishAt") or v["snippet"].get("publishedAt")
+            if t:
+                pris.add(dt.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(TZ).replace(second=0, microsecond=0))
+    return pris
+
+
+def creneaux(jours_pref, heure, n, pris, apres):
+    """n créneaux : jours ouvrés (lun→ven), les meilleurs jours du public d'abord (dans les 7 jours qui suivent)."""
+    hh, mm = (int(x) for x in heure.split(":"))
+    rang = {int(k): i for i, k in enumerate(jours_pref)} if jours_pref else {}
+    out, semaine = [], 0
+    while len(out) < n and semaine < 6:
+        cand = []
+        for k in range(1, 8):
+            d = (apres + dt.timedelta(days=k + 7 * semaine)).date()
+            if d.weekday() >= 5:                 # samedi, dimanche : tes directs
+                continue
+            t = dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=TZ)
+            if t <= apres + dt.timedelta(hours=3) or t in pris or t in out:
+                continue
+            cand.append(t)
+        cand.sort(key=lambda t: (rang.get(t.weekday(), 9), t))
+        out += cand[: n - len(out)]
+        semaine += 1
+    return sorted(out)
+
+
+def envoyer(fichier, meta, quand):
+    corps = {"snippet": {"title": meta["titre"][:100], "description": meta["description"][:4900], "tags": meta.get("tags_yt", [])[:30],
+                         "categoryId": "25", "defaultLanguage": CH, "defaultAudioLanguage": CH},
+             "status": {"privacyStatus": "private", "publishAt": quand.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                        "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}}
+    taille = os.path.getsize(fichier)
+    r = api("POST", f"{UP}/videos", params={"uploadType": "resumable", "part": "snippet,status"}, json=corps,
+            headers={"X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(taille)})
+    if r.status_code != 200:
+        raise RuntimeError(f"début d'envoi refusé (HTTP {r.status_code} : {r.text[:300]})")
+    url = r.headers["Location"]
+    with open(fichier, "rb") as f:
+        for essai in range(5):
+            f.seek(0)
+            r = requests.put(url, data=f, headers={"Authorization": f"Bearer {TOK}", "Content-Type": "video/mp4"}, timeout=3600)
+            if r.status_code in (200, 201):
+                return r.json()["id"]
+            time.sleep(15 * (essai + 1))
+    raise RuntimeError(f"envoi échoué (HTTP {r.status_code} : {r.text[:300]})")
+
+
+def programmer():
+    global TOK
+    TOK = jeton()
+    P = json.load(open("paquet/publication.json", encoding="utf-8"))
+    try:
+        fait = json.load(open("paquet/programme.json", encoding="utf-8"))
+    except Exception:
+        fait = {}
+    pris = deja_programmes()
+    maintenant = dt.datetime.now(TZ)
+    jours = (P.get("stats") or {}).get("jours") or []
+    reps = [x for x in P["videos"] if x["type"] == "reportage" and x["fichier"] not in fait]
+    shorts = [x for x in P["videos"] if x["type"] == "short" and x["fichier"] not in fait]
+    cr = creneaux(jours, H_REP, len(reps), pris, maintenant)
+    cs = creneaux(jours, H_SHORT, len(shorts), pris | set(cr), maintenant)
+    lignes = []
+    plan = list(zip(reps, cr)) + list(zip(shorts, cs))
+    for x, quand in plan:
+        f = f"paquet/{x['fichier']}"
+        if not os.path.exists(f):
+            print(f"::warning::{x['fichier']} absent du paquet : ignoré")
+            continue
+        if time.time() > float(os.environ.get("FIN_AVANT", "1e12")):
+            print("::warning::temps du run presque écoulé : relance « Après le live → programmer » pour la suite (rien ne sera envoyé deux fois)")
+            break
+        desc = x["description"]
+        # lien vers la vidéo complète : le reportage s'il sort avant ce Short, sinon le replay du direct
+        lien = next((fait[r["fichier"]]["url"] for r in P["videos"] if r["type"] == "reportage" and r["fichier"] in fait
+                     and fait[r["fichier"]]["quand"] <= quand.isoformat()), None) or P.get("replay")
+        if x["type"] == "short" and lien:
+            desc = desc.replace("{LIEN}", lien)
+        desc = desc.replace("{LIEN}", P.get("replay") or "").strip()
+        try:
+            vid = envoyer(f, {**x, "description": desc}, quand)
+        except Exception as e:
+            print(f"::error::{x['fichier']} : {e}")
+            lignes.append(f"| ❌ | {x['titre']} | — | {str(e)[:80]} |")
+            continue
+        url = f"https://youtu.be/{vid}"
+        fait[x["fichier"]] = {"id": vid, "url": url, "quand": quand.isoformat()}
+        json.dump(fait, open("paquet/programme.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        note = ""
+        if x.get("miniature") and os.path.exists(f"paquet/{x['miniature']}"):
+            r = requests.post(f"{UP}/thumbnails/set", params={"videoId": vid}, headers={"Authorization": f"Bearer {TOK}", "Content-Type": "image/jpeg"},
+                              data=open(f"paquet/{x['miniature']}", "rb").read(), timeout=120)
+            note = "miniature ✓" if r.status_code == 200 else f"miniature refusée ({r.status_code})"
+        p = quand.astimezone(PARIS)
+        lignes.append(f"| {'📼' if x['type'] == 'reportage' else '🎬'} | {x['titre']} | {JOURS[p.weekday()]} {p:%d/%m %H:%M} (Paris) | {url} {note} |")
+        print(f"✓ {x['titre']} → {p:%d/%m %H:%M} Paris — {url}")
+    resume(f"### 📅 Programmé sur YouTube ({'Gulf Think-Tank' if AR else 'Le Journal du NON'})", "",
+           "| | Titre | Sortie | Lien |", "|---|---|---|---|", *lignes, "",
+           "Vidéos en **privé programmé** : YouTube les publie seul au créneau. Tu peux tout changer dans YouTube Studio.")
+
+
+if __name__ == "__main__":
+    {"attendre": attendre, "programmer": programmer}[sys.argv[1]]()
