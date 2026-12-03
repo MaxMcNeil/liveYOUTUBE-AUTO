@@ -1,0 +1,25 @@
+name: diag publi (TEMPORAIRE, branche)
+on:
+  push:
+    branches: [decoupe-live]
+    paths: [".github/workflows/diag-publi.yml"]
+jobs:
+  d:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          T: ${{ secrets.PUBLI_TOKEN }}
+          CID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CS: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          RFR: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          RAR: ${{ secrets.GOOGLE_REFRESH_TOKEN_AR }}
+        run: |
+          [ -n "$T" ] && echo "PUBLI_TOKEN présent" || echo "PUBLI_TOKEN ABSENT"
+          for r in Push-overlay liveYOUTUBE-AUTO; do
+            echo "$r : $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" https://api.github.com/repos/MaxMcNeil/$r) (repo)  $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" https://api.github.com/repos/MaxMcNeil/$r/releases?per_page=1) (releases)  $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" https://api.github.com/repos/MaxMcNeil/$r/actions/workflows) (actions)"
+            curl -s -H "Authorization: Bearer $T" https://api.github.com/repos/MaxMcNeil/$r | jq -c '.permissions'
+          done
+          for x in FR:$RFR AR:$RAR; do n=${x%%:*}; rt=${x#*:}
+            curl -s -d client_id="$CID" -d client_secret="$CS" -d refresh_token="$rt" -d grant_type=refresh_token https://oauth2.googleapis.com/token | jq -r --arg n "$n" '"Google \($n) : " + (.scope // .error)'
+          done
