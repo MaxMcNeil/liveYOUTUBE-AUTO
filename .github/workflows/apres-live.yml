@@ -46,7 +46,8 @@ jobs:
       - name: Dernier tableau de bord (ce qui marche sur ta chaîne)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "tableau-de-bord-$CHAINE" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord pour « $CHAINE » : créneaux et titres par défaut."
+        run: |
+          gh release download "tableau-de-bord-$CHAINE" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord pour « $CHAINE » : créneaux et titres par défaut."
       - name: Attendre la fin du direct, puis demander la découpe à Push-overlay
         run: |
           [ -n "$PUBLI_TOKEN" ] || { echo "::error::Secret PUBLI_TOKEN absent (voir README, « Après le live »)."; exit 1; }
