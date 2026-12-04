@@ -75,6 +75,15 @@ jobs:
         run: |
           export FIN_AVANT=$(( $(date +%s) + 100*60 ))
           python3 scripts/apres_live.py programmer
+      - name: Garder qui a fabriqué quelle vidéo (tableau de bord → coûts vs revenus)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: production-${{ github.run_id }}
+          path: paquet/production.json
+          if-no-files-found: ignore
+          retention-days: 90
       - name: Garder la trace de ce qui est programmé (jamais d'envoi en double)
         if: always()
         env:

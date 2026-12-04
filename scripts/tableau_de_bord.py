@@ -277,8 +277,29 @@ def main():
             if p_.get("views"):
                 C.append(f"💵 {PAYS.get(p_['country'], p_['country'])} : {p_['estimatedRevenue']:.2f} $ "
                          f"(RPM {p_['estimatedRevenue'] / p_['views'] * 1000:.2f} $).")
+    # ------------------------------------------------ COÛTS DE PRODUCTION vs REVENUS (artifacts cout-ia des workflows + production)
+    couts = None
+    try:
+        import couts_production as CP
+        chaine = "ar" if os.getenv("CHAINE", "fr").startswith("ar") else "fr"
+        couts = CP.calculer(D(debut), D(fin), chaine, None, infos)
+        if couts and couts["videos"] and ARGENT:
+            ids_ = [v["id"] for v in couts["videos"]][:200]
+            rows, _ = rapport(D(debut), D(fin), "estimatedRevenue,views", dimensions="video", filters="video==" + ",".join(ids_))
+            rv_ = {r_["video"]: r_ for r_ in rows or []}
+            for v in couts["videos"]:
+                v["revenus"], v["vues"] = rv_.get(v["id"], {}).get("estimatedRevenue"), rv_.get(v["id"], {}).get("views")
+        elif couts and couts["videos"]:
+            rows, _ = rapport(D(debut), D(fin), "views", dimensions="video", filters="video==" + ",".join(v["id"] for v in couts["videos"][:200]))
+            for r_ in rows or []:
+                for v in couts["videos"]:
+                    if v["id"] == r_["video"]:
+                        v["vues"] = r_["views"]
+    except Exception as e:
+        print(f"::warning::coûts de production non calculés ({str(e)[:120]})")
+    REV = (argent.get("total") or {}).get("estimatedRevenue") if argent else None
     data = {"chaine": nom, "abonnes": abonnes, "periode": [D(debut), D(fin)], "precedente": [D(debut0), D(fin0)],
-            "totaux": t, "totaux_precedents": t0, "videos": vids, "retention": ret, "sources": src, "constats": C, "pays": pays, "jours": moy_jour, "argent": argent}
+            "totaux": t, "totaux_precedents": t0, "videos": vids, "retention": ret, "sources": src, "constats": C, "pays": pays, "jours": moy_jour, "argent": argent, "couts": couts}
     json.dump(data, open("tableau.json", "w"), ensure_ascii=False, indent=1)
 
     # ------------------------------------------------ résumé du run (lisible dans l'appli GitHub)
@@ -309,6 +330,11 @@ def main():
         for v in argent["videos"][:10]:
             L.append(f"| {v['titre'][:55].replace('|', '/')} | {v['estimatedRevenue']:.2f} $ | "
                      f"{(v['estimatedRevenue'] / v['views'] * 1000) if v.get('views') else 0:.2f} $ |")
+    try:
+        import couts_production as CP
+        L += CP.markdown(couts, REV)
+    except Exception:
+        pass
     open("tableau.md", "w").write("\n".join(L) + "\n")
 
     # ------------------------------------------------ page HTML (téléphone), courbes en SVG, sans aucune bibliothèque
@@ -328,6 +354,11 @@ def main():
         f'<td>+{v.get("subscribersGained", 0)} / −{v.get("subscribersLost", 0)}</td><td>{"" if v.get("ctr") is None else f"{v["ctr"] * 100:.1f} %"}</td></tr>'
         for v in vids[:30])
     srcs = "".join(f'<tr><td>{NOMS.get(s["insightTrafficSourceType"], s["insightTrafficSourceType"])}</td><td>{s["views"]}</td></tr>' for s in src[:10])
+    try:
+        import couts_production as CP
+        couts_html = CP.html_(couts, REV, html.escape)
+    except Exception:
+        couts_html = ""
     page = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tableau de bord — {html.escape(nom)}</title><style>
 :root{{--bg:#0f1420;--fg:#e8ecf3;--mut:#9aa4b5;--card:#182033;--acc:#ffcf4a;--line:#2a3550}}
@@ -350,6 +381,7 @@ table{{width:100%;border-collapse:collapse;font-size:13px}}td,th{{border-bottom:
 <h2>Vidéos (par vues)</h2><div class="tw"><table><tr><th>Vidéo</th><th>Vues</th><th>% regardé</th><th>Abonnés</th><th>Clic</th></tr>{lignes}</table></div>
 <h2>D'où vient ton public</h2><table>{srcs}</table>{''.join([]) if not pays else '<h2>Pays</h2><table>' + ''.join(f'<tr><td>{PAYS.get(p_["country"], p_["country"])}</td><td>{p_["views"]}</td><td>{p_["views"] * 100 / tot_v:.0f} %</td></tr>' for p_ in pays[:10]) + '</table>'}
 {'' if not (argent and argent["videos"]) else '<h2>Vidéos qui rapportent le plus</h2><table>' + ''.join(f'<tr><td>{html.escape(v["titre"][:70])}</td><td>{v["estimatedRevenue"]:.2f} $</td></tr>' for v in argent["videos"][:10]) + '</table>'}
+{couts_html}
 <p><small>Fait sans IA, à partir des statistiques YouTube (1 à 3 jours de retard).</small></p></body></html>"""
     open("tableau.html", "w").write(page)
     print("\n".join(L))
