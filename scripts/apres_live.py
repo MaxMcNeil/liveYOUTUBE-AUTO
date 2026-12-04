@@ -233,6 +233,16 @@ def programmer():
         p = quand.astimezone(PARIS)
         lignes.append(f"| {'📼' if x['type'] == 'reportage' else '🎬'} | {x['titre']} | {JOURS[p.weekday()]} {p:%d/%m %H:%M} (Paris) | {url} {note} |")
         print(f"✓ {x['titre']} → {p:%d/%m %H:%M} Paris — {url}")
+    # qui a fabriqué quoi (tableau de bord : coût de chaque vidéo / Short vs ce qu'elle a rapporté)
+    try:
+        rid = (P.get("replay") or "").rstrip("/").split("/")[-1].split("=")[-1]
+        json.dump({"chaine": CH, "date": dt.datetime.now(dt.timezone.utc).isoformat(), "replay_id": rid,
+                   "runs": P.get("runs") or [], "run_script": P.get("run_script"),
+                   "videos": [{"id": v["id"], "type": next((x["type"] for x in P["videos"] if x["fichier"] == f), "?"),
+                               "titre": next((x["titre"] for x in P["videos"] if x["fichier"] == f), "")} for f, v in fait.items()]},
+                  open("paquet/production.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    except Exception as e:
+        print(f"::warning::production.json non écrit ({e})")
     resume(f"### 📅 Programmé sur YouTube ({'Gulf Think-Tank' if AR else 'Le Journal du NON'})", "",
            "| | Titre | Sortie | Lien |", "|---|---|---|---|", *lignes, "",
            "Vidéos en **privé programmé** : YouTube les publie seul au créneau. Tu peux tout changer dans YouTube Studio.")

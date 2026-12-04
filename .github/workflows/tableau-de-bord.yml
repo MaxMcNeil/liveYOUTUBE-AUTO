@@ -47,6 +47,8 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ startsWith(inputs.chaine, 'ar') && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
           JOURS: ${{ inputs.periode }}
+          CHAINE: ${{ startsWith(inputs.chaine, 'ar') && 'ar' || 'fr' }}
+          PUBLI_TOKEN: ${{ secrets.PUBLI_TOKEN }}   # coûts de production (artifacts des autres dépôts)
         run: |
           [ -n "$GOOGLE_REFRESH_TOKEN" ] || { echo "::error::Autorisation Google absente pour cette chaîne (voir README, section « Tableau de bord YouTube »)."; exit 1; }
           mkdir -p out && cd out
