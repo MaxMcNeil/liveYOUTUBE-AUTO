@@ -1,0 +1,20 @@
+name: test-langue (temporaire)
+on:
+  push:
+    branches: [fix/live-arabe-langue]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vidéo FR envoyée vers la chaîne AR → doit être REFUSÉE
+        env: { CHAINE: ar, SOURCE: "release prerecorded-lives (ce dépôt)", OWNER: MaxMcNeil, THIS_REPO: "${{ github.repository }}", GH_TOKEN: "${{ github.token }}" }
+        run: |
+          command -v ffmpeg >/dev/null || sudo apt-get install -y ffmpeg >/dev/null
+          if bash fetch_live_videos.sh; then echo "::error::ÉCHEC DU TEST : la vidéo a été acceptée"; exit 1; else echo "OK : refusée comme prévu"; fi
+      - name: Même vidéo vers la chaîne FR → doit être ACCEPTÉE
+        env: { CHAINE: fr, SOURCE: "release prerecorded-lives (ce dépôt)", OWNER: MaxMcNeil, THIS_REPO: "${{ github.repository }}", GH_TOKEN: "${{ github.token }}" }
+        run: bash fetch_live_videos.sh
