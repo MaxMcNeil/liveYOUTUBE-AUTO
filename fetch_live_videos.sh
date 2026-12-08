@@ -84,3 +84,33 @@ while IFS= read -r v; do
 done < <(find Prerecorded_lives -maxdepth 1 -type f ! -iname "input_METADATA*" ! -iname "README*" ! -iname ".*" | sort)
 [ "$n" -ge 1 ] || { echo "::error::Aucune vidéo à diffuser."; exit 1; }
 echo "$n vidéo(s) prête(s)."
+# garde-fou LANGUE : jamais une vidéo française sur Gulf think-tank, ni arabe sur Le Journal du NON — quelle que soit la
+# source choisie. La langue est ÉCOUTÉE (Whisper « tiny », gratuit, hors ligne) à 3 moments de chaque vidéo : si elle ne
+# correspond pas à la chaîne, le direct n'est pas lancé. Si l'outil ne s'installe pas, avertissement (le direct n'est pas bloqué).
+ATTENDUE="${CHAINE:-fr}"
+if timeout 300 pip install -q --break-system-packages faster-whisper >/dev/null 2>&1 || timeout 300 pip install -q faster-whisper >/dev/null 2>&1; then
+  while IFS= read -r v; do
+    d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$v" | cut -d. -f1); d=${d:-60}
+    langs=""
+    for pct in 20 50 80; do
+      t=$(( d * pct / 100 )); w="/tmp/lang-$pct.wav"
+      ffmpeg -loglevel error -y -ss "$t" -t 40 -i "$v" -vn -ac 1 -ar 16000 "$w" 2>/dev/null || continue
+      l=$(timeout 300 python3 -c '
+import sys
+from faster_whisper import WhisperModel
+m = WhisperModel("tiny", device="cpu", compute_type="int8")
+_, info = m.transcribe(sys.argv[1], beam_size=1, vad_filter=True)
+print(info.language if info.language_probability >= 0.5 else "?")' "$w" 2>/dev/null || echo "?")
+      langs="$langs $l"
+    done
+    echo "Langue entendue dans $(basename "$v") :$langs (chaîne : $ATTENDUE)"
+    bon=$(grep -o "\b$ATTENDUE\b" <<<"$langs" | wc -l); mauvais=$(tr ' ' '\n' <<<"$langs" | grep -v -e "^$" -e "^?$" -e "^$ATTENDUE$" | wc -l)
+    if [ "$mauvais" -ge 2 ] || { [ "$mauvais" -ge 1 ] && [ "$bon" = 0 ]; }; then
+      nom=$([ "$ATTENDUE" = ar ] && echo "Gulf think-tank (arabe)" || echo "Le Journal du NON (français)")
+      echo "::error::MAUVAISE LANGUE : $(basename "$v") n'est pas en « $ATTENDUE », elle ne part PAS en direct sur $nom. Vérifie la « source » choisie (pour la chaîne arabe : « dernier résultat Faceless live arabic »)."
+      exit 1
+    fi
+  done < <(find Prerecorded_lives -maxdepth 1 -type f ! -iname "input_METADATA*" ! -iname "README*" ! -iname ".*" | sort)
+else
+  echo "::warning::Contrôle de langue indisponible (installation de Whisper impossible) : vérifie toi-même que la vidéo est dans la langue de la chaîne."
+fi

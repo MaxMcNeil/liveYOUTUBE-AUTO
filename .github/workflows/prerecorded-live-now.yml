@@ -272,7 +272,8 @@ jobs:
   # ------------------------------------------------------------------ 4) DIFFUSION du direct programmé, à l'heure
   diffusion:
     needs: attente
-    if: needs.attente.outputs.go == 'true'
+    # always() : dans un relais, « quand » et « programmer » sont sautés exprès ; sans always(), GitHub sautait aussi la diffusion
+    if: always() && needs.attente.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
