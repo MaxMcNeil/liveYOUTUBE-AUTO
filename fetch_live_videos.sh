@@ -97,15 +97,20 @@ if timeout 300 pip install -q --break-system-packages faster-whisper >/dev/null 
       ffmpeg -loglevel error -y -ss "$t" -t 40 -i "$v" -vn -ac 1 -ar 16000 "$w" 2>/dev/null || continue
       l=$(timeout 300 python3 -c '
 import sys
+import wave, numpy as np
 from faster_whisper import WhisperModel
+with wave.open(sys.argv[1]) as f: a = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768.0
 m = WhisperModel("tiny", device="cpu", compute_type="int8")
-_, info = m.transcribe(sys.argv[1], beam_size=1, vad_filter=True)
+_, info = m.transcribe(a, beam_size=1, vad_filter=True)
 print(info.language if info.language_probability >= 0.5 else "?")' "$w" 2>/tmp/lang-err.txt || { echo "::warning::détection de langue : $(tail -n1 /tmp/lang-err.txt | cut -c1-200)" >&2; echo "?"; })
       langs="$langs $l"
     done
     echo "Langue entendue dans $(basename "$v") :$langs (chaîne : $ATTENDUE)"
     bon=$( { grep -o "\b$ATTENDUE\b" <<<"$langs" || true; } | wc -l); mauvais=$( { tr ' ' '\n' <<<"$langs" | grep -v -e "^$" -e "^?$" -e "^$ATTENDUE$" || true; } | wc -l)
-    if [ "$mauvais" -ge 2 ] || { [ "$mauvais" -ge 1 ] && [ "$bon" = 0 ]; }; then
+    # langue non détectée du tout : on bloque quand la source n'est pas celle de la chaîne (arabe ↔ Faceless)
+    inconnu=""; [ "$bon" = 0 ] && [ "$mauvais" = 0 ] && {
+      [[ "$ATTENDUE" = ar && "${SOURCE:-}" != *Faceless* ]] || [[ "$ATTENDUE" = fr && "${SOURCE:-}" == *Faceless* ]]; } && inconnu=1
+    if [ "$mauvais" -ge 2 ] || { [ "$mauvais" -ge 1 ] && [ "$bon" = 0 ]; } || [ -n "$inconnu" ]; then
       nom=$([ "$ATTENDUE" = ar ] && echo "Gulf think-tank (arabe)" || echo "Le Journal du NON (français)")
       echo "::error::MAUVAISE LANGUE : $(basename "$v") n'est pas en « $ATTENDUE », elle ne part PAS en direct sur $nom. Vérifie la « source » choisie (pour la chaîne arabe : « dernier résultat Faceless live arabic »)."
       exit 1
