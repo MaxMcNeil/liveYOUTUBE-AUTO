@@ -100,11 +100,11 @@ import sys
 from faster_whisper import WhisperModel
 m = WhisperModel("tiny", device="cpu", compute_type="int8")
 _, info = m.transcribe(sys.argv[1], beam_size=1, vad_filter=True)
-print(info.language if info.language_probability >= 0.5 else "?")' "$w" 2>/dev/null || echo "?")
+print(info.language if info.language_probability >= 0.5 else "?")' "$w" 2>/tmp/lang-err.txt || { echo "::warning::détection de langue : $(tail -n1 /tmp/lang-err.txt | cut -c1-200)" >&2; echo "?"; })
       langs="$langs $l"
     done
     echo "Langue entendue dans $(basename "$v") :$langs (chaîne : $ATTENDUE)"
-    bon=$(grep -o "\b$ATTENDUE\b" <<<"$langs" | wc -l); mauvais=$(tr ' ' '\n' <<<"$langs" | grep -v -e "^$" -e "^?$" -e "^$ATTENDUE$" | wc -l)
+    bon=$( { grep -o "\b$ATTENDUE\b" <<<"$langs" || true; } | wc -l); mauvais=$( { tr ' ' '\n' <<<"$langs" | grep -v -e "^$" -e "^?$" -e "^$ATTENDUE$" || true; } | wc -l)
     if [ "$mauvais" -ge 2 ] || { [ "$mauvais" -ge 1 ] && [ "$bon" = 0 ]; }; then
       nom=$([ "$ATTENDUE" = ar ] && echo "Gulf think-tank (arabe)" || echo "Le Journal du NON (français)")
       echo "::error::MAUVAISE LANGUE : $(basename "$v") n'est pas en « $ATTENDUE », elle ne part PAS en direct sur $nom. Vérifie la « source » choisie (pour la chaîne arabe : « dernier résultat Faceless live arabic »)."
