@@ -226,7 +226,7 @@ async function main() {
   await poserMiniature(youtube, broadcast.id);
 }
 
-// MINIATURE du direct (verticale, faite par Faceless ou Montage LV final, ou image déposée) : posée dès la création.
+// MINIATURE du direct (16:9, faite par Faceless ou Montage LV final, ou image déposée) : posée dès la création.
 // Jamais bloquant : une chaîne non validée pour les miniatures personnalisées garde celle de YouTube.
 async function poserMiniature(youtube, id) {
   const p = path.join(__dirname, 'Prerecorded_lives', 'input_METADATA_miniature.jpg');

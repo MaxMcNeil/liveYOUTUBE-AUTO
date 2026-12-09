@@ -25,8 +25,8 @@ if [[ "$SOURCE" == *Faceless* ]]; then
   busy=$(gh api "repos/$REPO/actions/workflows/faceless-live-arabic.yml/runs?per_page=5" -q '[.workflow_runs[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)
   [ "$busy" = "0" ] || echo "::warning::Un montage Faceless est en cours dans Push-overlay : la vidéo diffusée est celle du résultat PRÉCÉDENT ($f)."
   gh release download out-explainer --repo "$REPO" --pattern "$f" --dir Prerecorded_lives --clobber
-  # miniature VERTICALE faite par Faceless : posée sur le direct
-  mv_=$(grep -E "^miniature-verticale.*\.jpg$" <<<"$names" | sort | tail -n1 || true)
+  # miniature du DIRECT (16:9) faite par Faceless : posée sur le direct
+  mv_=$(grep -E "^miniature-direct.*\.jpg$" <<<"$names" | sort | tail -n1 || true)
   [ -n "$mv_" ] && gh release download out-explainer --repo "$REPO" --pattern "$mv_" --dir /tmp/minid --clobber \
     && mv "/tmp/minid/$mv_" Prerecorded_lives/input_METADATA_miniature.jpg && echo "Miniature du direct : $mv_"
   # fiche YouTube écrite par Faceless (titre, description, tags, hashtags) : posée telle quelle sur le direct
@@ -55,8 +55,8 @@ elif [[ "$SOURCE" == *Montage* ]]; then
   busy=$(gh api "repos/$REPO/actions/runs?per_page=10" -q '[.workflow_runs[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)
   [ "$busy" = "0" ] || echo "::warning::Un montage est en cours dans Montage LV final : la vidéo diffusée est celle du résultat PRÉCÉDENT ($f)."
   gh release download "$rel" --repo "$REPO" --pattern "$f" --dir Prerecorded_lives --clobber
-  # miniature VERTICALE faite par le montage : posée sur le direct
-  mv_=$(grep -E "MINIATURE-VERTICALE.*\.jpg$" <<<"$names" | sort | tail -n1 || true)
+  # miniature du DIRECT (16:9) faite par le montage : posée sur le direct
+  mv_=$(grep -E "MINIATURE-DIRECT.*\.jpg$" <<<"$names" | sort | tail -n1 || true)
   [ -n "$mv_" ] && gh release download "$rel" --repo "$REPO" --pattern "$mv_" --dir /tmp/minid --clobber \
     && mv "/tmp/minid/$mv_" Prerecorded_lives/input_METADATA_miniature.jpg && echo "Miniature du direct : $mv_"
   # titre + description + chapitres du plan de montage, posés sur le direct (même fichier que pour Faceless)
@@ -85,11 +85,11 @@ else
     }
 fi
 # une image déposée avec les vidéos n'est JAMAIS diffusée : elle devient la miniature du direct (de préférence celle dont le
-# nom contient « vertic »), les autres images sont écartées
+# nom contient « direct » ou « live »), les autres images sont écartées
 imgs=$(find Prerecorded_lives -maxdepth 1 -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" \) ! -iname "input_METADATA*" | sort)
 if [ -n "$imgs" ]; then
   if [ ! -s Prerecorded_lives/input_METADATA_miniature.jpg ]; then
-    im=$( (grep -i "vertic" <<<"$imgs" || true; echo "$imgs") | head -n1)
+    im=$( (grep -iE "direct|live" <<<"$imgs" || true; echo "$imgs") | head -n1)
     ffmpeg -v error -y -i "$im" -q:v 3 Prerecorded_lives/input_METADATA_miniature.jpg && echo "Miniature du direct : $(basename "$im")"
   fi
   while IFS= read -r im; do rm -f "$im"; done <<<"$imgs"
