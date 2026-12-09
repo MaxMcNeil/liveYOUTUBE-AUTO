@@ -181,6 +181,7 @@ async function main() {
         await youtube.liveBroadcasts.bind({ id: REUSE_ID, part: ['id'], streamId: YOUTUBE_STREAM_ID });
         console.log(`Direct programmé ${REUSE_ID} rattaché au flux : il démarre avec la diffusion.`);
         if (ID_FILE) fs.writeFileSync(ID_FILE, REUSE_ID);
+        await poserMiniature(youtube, REUSE_ID);
         return;
       }
       console.log(`Direct programmé ${REUSE_ID} introuvable ou déjà terminé (${st || 'supprimé'}) : un nouveau direct est créé.`);
@@ -222,6 +223,18 @@ async function main() {
 
   console.log(`Broadcast ${broadcast.id} lié au flux persistant ${YOUTUBE_STREAM_ID}.`);
   if (ID_FILE) fs.writeFileSync(ID_FILE, broadcast.id);
+  await poserMiniature(youtube, broadcast.id);
+}
+
+// MINIATURE du direct (verticale, faite par Faceless ou Montage LV final, ou image déposée) : posée dès la création.
+// Jamais bloquant : une chaîne non validée pour les miniatures personnalisées garde celle de YouTube.
+async function poserMiniature(youtube, id) {
+  const p = path.join(__dirname, 'Prerecorded_lives', 'input_METADATA_miniature.jpg');
+  if (!id || !fs.existsSync(p)) return;
+  try {
+    await youtube.thumbnails.set({ videoId: id, media: { mimeType: 'image/jpeg', body: fs.createReadStream(p) } });
+    console.log(`Miniature posée sur le direct ${id}.`);
+  } catch (e) { console.log(`::warning::Miniature non posée sur le direct (${e.message}) — celle de YouTube est gardée.`); }
 }
 
 main().catch((err) => {
