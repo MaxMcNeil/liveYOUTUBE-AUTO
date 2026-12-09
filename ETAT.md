@@ -5,7 +5,7 @@ Ce qui bloque, pourquoi, quand ça se débloque et quoi faire.
 <!-- workflows:start -->
 ## Workflows
 
-_Vérifié le 08/12/2026 à 04:34 (heure italienne), automatiquement à la fin de chacun de tes lancements (aucune exécution planifiée)._
+_Vérifié le 09/12/2026 à 04:06 (heure italienne), automatiquement à la fin de chacun de tes lancements (aucune exécution planifiée)._
 
 - ✅ **Après le live (Shorts + reportages programmés)** : dernier lancement réussi (07/12 à 22:12) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/47920096084)
 - ℹ️ **Debug_List_YouTube_Streams** : jamais lancé (ou en cours)
@@ -17,8 +17,9 @@ _Vérifié le 08/12/2026 à 04:34 (heure italienne), automatiquement à la fin d
 - ✅ **Autorisation Google (une seule fois)** : dernier lancement réussi (02/12 à 17:45) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46928358565)
 - ℹ️ **Live — Face Cam Cloné (diffusion YouTube réelle)** : jamais lancé (ou en cours)
 - ℹ️ **Manual one-off live** : dernier lancement annulé (29/11 à 13:25) — à la main ou remplacé par un plus récent ; dernier succès le 25/09 à 20:46 · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/46262112557)
-- ℹ️ **Prerecorded_Live_Now** : dernier lancement annulé (08/12 à 04:34) — à la main ou remplacé par un plus récent ; dernier succès le 07/12 à 18:57 · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/47929654855)
+- ✅ **Prerecorded_Live_Now** : dernier lancement réussi (09/12 à 04:06) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/48166456253)
 - ✅ **Tableau de bord YouTube** : dernier lancement réussi (04/12 à 07:59) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/47285573022)
+- ✅ **test-langue (temporaire)** : dernier lancement réussi (08/12 à 22:24) · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/48164673629)
 - ❌ **Test — Live Face Cam Cloné (aperçu, pas de diffusion)** : dernier lancement en échec (23/10 à 15:14, failure), 2 échecs d'affilée — dernier succès le 13/10 à 13:27 · [voir](https://github.com/MaxMcNeil/liveYOUTUBE-AUTO/actions/runs/39959376355)
   - **Cause** : erreur dans le programme (pas un problème de quota ni de clé) (étape « render_preview → Construit content.json (fiches synchronisées sur le vrai minutage) »)
   - **Quoi faire** : à corriger dans le code : transmets la ligne d'erreur ci-dessous
