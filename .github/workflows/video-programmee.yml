@@ -4,7 +4,7 @@ name: Vidéo programmée — ta Première (vidéo horizontale → YouTube, tout 
 #   Montage LV final ou Faceless live arabic lance ce workflow dès que sa vidéo est publiée (ou toi : Run workflow).
 #   Il prend le DERNIER résultat (aucun nom à retenir) et l'envoie en PRIVÉ PROGRAMMÉ sur la chaîne de sa LANGUE
 #   (fr → Le Journal du NON, ar → Gulf Think-Tank) avec : titre, description (mots-clés + hashtags), mots-clés YouTube,
-#   catégorie Actualités et politique, langue, miniature « première » 16:9, sortie au meilleur créneau de ton public.
+#   catégorie (ar : People & Blogs, fr : Actualités et politique), langue, miniature « première » 16:9, sortie au meilleur créneau de ton public.
 #   La version VERTICALE reste pour ton direct (Prerecorded live : miniature « direct », mots-clés, catégorie, langue posés aussi).
 #   Traitée comme ta PREMIÈRE (miniature de la première, sans le mot « première » écrit dessus). La case « Première »
 #   et le LIEU ne sont pas dans les réglages officiels de l'API : si besoin, tu les coches dans YouTube Studio.

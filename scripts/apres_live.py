@@ -28,6 +28,8 @@ CH = os.environ.get("CHAINE", "fr").strip().lower()[:2]
 AR = CH == "ar"
 TZ = ZoneInfo("Asia/Riyadh" if AR else "Europe/Paris")
 PARIS = ZoneInfo("Europe/Paris")
+# catégorie YouTube : Gulf Think-Tank (ar) = People & Blogs (22), Le Journal du NON (fr) = Actualités et politique (25)
+CATEGORIE = "22" if AR else "25"
 H_SHORT = os.environ.get("HEURE_SHORTS") or ("13:00" if AR else "12:30")
 H_REP = os.environ.get("HEURE_REPORTAGES") or ("20:30" if AR else "18:30")
 SUM = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout")
@@ -165,7 +167,7 @@ def creneaux(jours_pref, heure, n, pris, apres):
 
 def envoyer(fichier, meta, quand):
     corps = {"snippet": {"title": meta["titre"][:100], "description": meta["description"][:4900], "tags": meta.get("tags_yt", [])[:30],
-                         "categoryId": "25", "defaultLanguage": CH, "defaultAudioLanguage": CH},
+                         "categoryId": CATEGORIE, "defaultLanguage": CH, "defaultAudioLanguage": CH},
              "status": {"privacyStatus": "private", "publishAt": quand.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                         "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}}
     taille = os.path.getsize(fichier)

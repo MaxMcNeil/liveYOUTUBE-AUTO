@@ -3,7 +3,7 @@
 
 Lancée sans cron : par Montage LV final ou Faceless live arabic quand leur vidéo est publiée (ou à la main).
 Elle prend le DERNIER résultat (aucun nom à retenir) et pose tout :
-  titre, description (mots-clés et hashtags compris), mots-clés YouTube, catégorie Actualités et politique (25),
+  titre, description (mots-clés et hashtags compris), mots-clés YouTube, catégorie (ar : People & Blogs, fr : Actualités et politique),
   langue de la vidéo et de l'audio, miniature « première » (16:9), publication programmée au meilleur créneau.
 Chaîne : choisie d'après la LANGUE de la vidéo (fr → Le Journal du NON, ar → Gulf Think-Tank). Une langue sans chaîne
 reliée (it, en…) n'est jamais envoyée sur une autre chaîne.
@@ -173,7 +173,7 @@ def envoyer():
     p = quand.astimezone(A.PARIS)
     resume(f"### 🎬 Première programmée sur « {nom} »", "",
            f"- **{f['titre']}**", f"- sortie : **{A.JOURS[p.weekday()]} {p:%d/%m à %H:%M}** (heure de Paris) — https://youtu.be/{vid}",
-           f"- {len(tags)} mot(s)-clé(s), catégorie Actualités et politique, langue {f['langue']}, {note}",
+           f"- {len(tags)} mot(s)-clé(s), catégorie {'People & Blogs' if A.AR else 'Actualités et politique'}, langue {f['langue']}, {note}",
            f"- source : {f['origine']}", "",
            "En **privé programmé** : YouTube la publie seul à l'heure dite. Si elle n'apparaît pas comme **Première** dans "
            "YouTube Studio, coche « Première » dans sa visibilité (l'API ne propose pas ce réglage). Le lieu se règle aussi dans Studio.")

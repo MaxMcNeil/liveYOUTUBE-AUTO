@@ -236,7 +236,7 @@ async function main() {
   await habiller(youtube, broadcast.id);
 }
 
-// FICHE du direct : mots-clés YouTube, catégorie « Actualités et politique » (25) et langue — posés sur la vidéo du direct
+// FICHE du direct : mots-clés YouTube, catégorie (ar : People & Blogs 22, fr : Actualités et politique 25) et langue — posés sur la vidéo du direct
 // juste après sa création. Le LIEU n'existe plus dans l'API YouTube (YouTube Studio seulement). Jamais bloquant.
 async function habiller(youtube, id) {
   if (!id) return;
@@ -245,13 +245,14 @@ async function habiller(youtube, id) {
     const sn = data.items?.[0]?.snippet;
     if (!sn) { console.log(`Fiche du direct : vidéo ${id} pas encore visible — mots-clés non posés.`); return; }
     const lang = FICHE.langue || (/[\u0600-\u06FF]/.test(sn.title || '') ? 'ar' : 'fr');
+    const cat = process.env.CATEGORIE_YT || (lang === 'ar' ? '22' : '25');
     let total = 0;
     const tags = (FICHE.tags.length ? FICHE.tags : sn.tags || []).filter((t) => (total += t.length + 2) <= 480).slice(0, 30);
     await youtube.videos.update({
       part: ['snippet'],
-      requestBody: { id, snippet: { title: sn.title, description: sn.description, categoryId: process.env.CATEGORIE_YT || '25', tags, defaultLanguage: lang, defaultAudioLanguage: lang } },
+      requestBody: { id, snippet: { title: sn.title, description: sn.description, categoryId: cat, tags, defaultLanguage: lang, defaultAudioLanguage: lang } },
     });
-    console.log(`Fiche du direct : ${tags.length} mot(s)-clé(s), catégorie ${process.env.CATEGORIE_YT || '25'}, langue ${lang}.`);
+    console.log(`Fiche du direct : ${tags.length} mot(s)-clé(s), catégorie ${cat}, langue ${lang}.`);
   } catch (e) { console.log(`::warning::Fiche du direct (mots-clés / catégorie / langue) non posée (${e.message}).`); }
 }
 
