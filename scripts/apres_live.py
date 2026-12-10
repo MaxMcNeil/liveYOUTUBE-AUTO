@@ -168,7 +168,7 @@ def creneaux(jours_pref, heure, n, pris, apres):
 
 
 def creneaux_shorts(n, pris, apres, par_jour=2):
-    """Shorts d'un live : 2 par jour (midi + soir), week-end compris, dès aujourd'hui si l'heure n'est pas passée (≥ 2 h),
+    """Shorts d'un live : 1 par jour au créneau de meilleure portée (fr), 2 par jour (ar), week-end compris, dès aujourd'hui si l'heure n'est pas passée (≥ 2 h),
     jamais sur un créneau pris (décalé de 30 min) — tout sort en ~n/2 jours, tant que l'actualité est chaude."""
     heures = [H_SHORT, H_SHORT2][:max(1, par_jour)]
     out, k = [], 0
@@ -228,7 +228,7 @@ def programmer():
         t, pourquoi = creneau_48h(score, os.environ.get("HEURE_VIDEO") or H_REP, p48, maintenant, TZ, jours_pris)
         cr.append(t); p48.add(t); jours_pris.add(t.date())
         print(f"Reportage → {t:%d/%m %H:%M} (pic d'audience, 48 h maximum)")
-    cs = creneaux_shorts(len(shorts), pris | set(cr), maintenant, int(os.environ.get("SHORTS_PAR_JOUR", "2")))
+    cs = creneaux_shorts(len(shorts), pris | set(cr), maintenant, int(os.environ.get("SHORTS_PAR_JOUR") or ("2" if AR else "1")))
     lignes = []
     plan = list(zip(reps, cr)) + list(zip(shorts, cs))
     for x, quand in plan:
