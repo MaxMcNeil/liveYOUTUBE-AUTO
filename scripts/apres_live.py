@@ -32,6 +32,8 @@ PARIS = ZoneInfo("Europe/Paris")
 CATEGORIE = "22" if AR else "25"
 H_SHORT = os.environ.get("HEURE_SHORTS") or ("13:00" if AR else "12:30")
 H_REP = os.environ.get("HEURE_REPORTAGES") or ("20:30" if AR else "18:30")
+# 2e Short du jour, le soir (après la Première de l'heure de pointe) — les Shorts d'un live sortent tous en ~4 jours
+H_SHORT2 = os.environ.get("HEURE_SHORTS_2") or ("22:00" if AR else "21:00")
 SUM = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout")
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 TOK = None
@@ -165,6 +167,24 @@ def creneaux(jours_pref, heure, n, pris, apres):
     return sorted(out)
 
 
+def creneaux_shorts(n, pris, apres, par_jour=2):
+    """Shorts d'un live : 2 par jour (midi + soir), week-end compris, dès aujourd'hui si l'heure n'est pas passée (≥ 2 h),
+    jamais sur un créneau pris (décalé de 30 min) — tout sort en ~n/2 jours, tant que l'actualité est chaude."""
+    heures = [H_SHORT, H_SHORT2][:max(1, par_jour)]
+    out, k = [], 0
+    while len(out) < n and k < 60:
+        d = (apres + dt.timedelta(days=k)).date()
+        for h in heures:
+            hh, mm = (int(x) for x in h.split(":"))
+            t = dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=TZ)
+            while t in pris or t in out:
+                t += dt.timedelta(minutes=30)
+            if t >= apres + dt.timedelta(hours=2) and len(out) < n:
+                out.append(t)
+        k += 1
+    return sorted(out)
+
+
 def envoyer(fichier, meta, quand):
     corps = {"snippet": {"title": meta["titre"][:100], "description": meta["description"][:4900], "tags": meta.get("tags_yt", [])[:30],
                          "categoryId": CATEGORIE, "defaultLanguage": CH, "defaultAudioLanguage": CH},
@@ -208,7 +228,7 @@ def programmer():
         t, pourquoi = creneau_48h(score, os.environ.get("HEURE_VIDEO") or H_REP, p48, maintenant, TZ, jours_pris)
         cr.append(t); p48.add(t); jours_pris.add(t.date())
         print(f"Reportage → {t:%d/%m %H:%M} (pic d'audience, 48 h maximum)")
-    cs = creneaux(jours, H_SHORT, len(shorts), pris | set(cr), maintenant)
+    cs = creneaux_shorts(len(shorts), pris | set(cr), maintenant, int(os.environ.get("SHORTS_PAR_JOUR", "2")))
     lignes = []
     plan = list(zip(reps, cr)) + list(zip(shorts, cs))
     for x, quand in plan:
