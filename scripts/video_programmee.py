@@ -7,8 +7,9 @@ Elle prend le DERNIER résultat (aucun nom à retenir) et pose tout :
   langue de la vidéo et de l'audio, miniature « première » (16:9), publication programmée au meilleur créneau.
 Chaîne : choisie d'après la LANGUE de la vidéo (fr → Le Journal du NON, ar → Gulf Think-Tank). Une langue sans chaîne
 reliée (it, en…) n'est jamais envoyée sur une autre chaîne.
-Le LIEU n'existe plus dans l'API YouTube (YouTube Studio seulement). Une « Première » avec compte à rebours non plus :
-la vidéo sort en publication programmée normale.
+Traitée comme ta PREMIÈRE : miniature 16:9 de la première (sans le mot « première » dessus : seulement le texte choc),
+sortie programmée. La case « Première » n'est pas dans la liste officielle des réglages de l'API : si YouTube ne la passe
+pas en Première, le résumé du run le dit et tu la coches dans YouTube Studio. Le LIEU : YouTube Studio seulement.
 Jamais deux fois la même vidéo : si une vidéo du même titre est déjà sur la chaîne (programmée ou publiée), rien n'est envoyé.
 
   preparer : télécharge vidéo + miniature + fiche dans paquet/, écrit paquet/fiche.json et la chaîne (CHAINE) pour la suite.
@@ -170,11 +171,12 @@ def envoyer():
                             data=(P / f["miniature"]).read_bytes(), timeout=120)
         note = "miniature ✓" if r.status_code == 200 else f"⚠ miniature refusée ({r.status_code} : {r.text[:120]})"
     p = quand.astimezone(A.PARIS)
-    resume(f"### 📅 Vidéo programmée sur « {nom} »", "",
+    resume(f"### 🎬 Première programmée sur « {nom} »", "",
            f"- **{f['titre']}**", f"- sortie : **{A.JOURS[p.weekday()]} {p:%d/%m à %H:%M}** (heure de Paris) — https://youtu.be/{vid}",
            f"- {len(tags)} mot(s)-clé(s), catégorie Actualités et politique, langue {f['langue']}, {note}",
            f"- source : {f['origine']}", "",
-           "En **privé programmé** : YouTube la publie seul. Le lieu se règle dans YouTube Studio (absent de l'API).")
+           "En **privé programmé** : YouTube la publie seul à l'heure dite. Si elle n'apparaît pas comme **Première** dans "
+           "YouTube Studio, coche « Première » dans sa visibilité (l'API ne propose pas ce réglage). Le lieu se règle aussi dans Studio.")
     print(f"✓ {f['titre']} → {p:%d/%m %H:%M} Paris — https://youtu.be/{vid} ({note})")
 
 

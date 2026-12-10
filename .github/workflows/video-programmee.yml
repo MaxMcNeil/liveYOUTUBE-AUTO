@@ -1,4 +1,4 @@
-name: Vidéo programmée (vidéo horizontale → YouTube, tout compris)
+name: Vidéo programmée — ta Première (vidéo horizontale → YouTube, tout compris)
 
 # LA VIDÉO HORIZONTALE PART TOUTE SEULE — aucun cron :
 #   Montage LV final ou Faceless live arabic lance ce workflow dès que sa vidéo est publiée (ou toi : Run workflow).
@@ -6,7 +6,8 @@ name: Vidéo programmée (vidéo horizontale → YouTube, tout compris)
 #   (fr → Le Journal du NON, ar → Gulf Think-Tank) avec : titre, description (mots-clés + hashtags), mots-clés YouTube,
 #   catégorie Actualités et politique, langue, miniature « première » 16:9, sortie au meilleur créneau de ton public.
 #   La version VERTICALE reste pour ton direct (Prerecorded live : miniature « direct », mots-clés, catégorie, langue posés aussi).
-#   Pas possible par l'API YouTube : le LIEU et le mode « Première » (compte à rebours) → YouTube Studio si tu y tiens.
+#   Traitée comme ta PREMIÈRE (miniature de la première, sans le mot « première » écrit dessus). La case « Première »
+#   et le LIEU ne sont pas dans les réglages officiels de l'API : si besoin, tu les coches dans YouTube Studio.
 #   Relancer ne renvoie jamais deux fois la même vidéo (même titre déjà sur la chaîne = rien n'est envoyé).
 on:
   workflow_dispatch:
