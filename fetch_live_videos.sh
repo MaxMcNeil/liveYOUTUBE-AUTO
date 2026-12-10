@@ -67,9 +67,12 @@ elif [[ "$SOURCE" == *Montage* ]]; then
       const yt=(md.split(/^## Pour YouTube\s*$/m)[1]||"").split(/^## /m)[0];
       const titre=((yt.match(/\*\*Titre conseillé\*\*\s*:\s*(.+)/)||[])[1]||"").trim().slice(0,100);
       if(!titre){process.exit(0)}
-      const desc=yt.replace(/\*\*Titre conseillé\*\*.*\n/,"").split(/\*\*Chapitres\*\*/)[0].trim();
+      const tags=((yt.match(/\*\*Mots-clés YouTube\*\*[ \t]*:[ \t]*(.+)/)||[])[1]||"").trim();
+      const langue=((yt.match(/\*\*Langue\*\*[ \t]*:[ \t]*(\w+)/)||[])[1]||"").trim();
+      // description = le texte seul : jamais les lignes de service du plan (**Miniature**, **Mots-clés YouTube**, **Langue**)
+      const desc=yt.replace(/\*\*Titre conseillé\*\*.*\n/,"").split(/\*\*Chapitres\*\*/)[0].split("\n").filter(l=>!/^\*\*[^*]+\*\*\s*:/.test(l)).join("\n").replace(/\n{3,}/g,"\n\n").trim();
       const chap=((yt.match(/\*\*Chapitres\*\*[^\n]*\n```\n([\s\S]*?)```/)||[])[1]||"").trim();
-      fs.writeFileSync("Prerecorded_lives/input_METADATA_faceless.txt","Titre: "+titre+"\nDescription :\n"+desc+(chap?"\n\n"+chap:"")+"\n");'
+      fs.writeFileSync("Prerecorded_lives/input_METADATA_faceless.txt","Titre: "+titre+(langue?"\nLangue: "+langue:"")+(tags?"\nTags: "+tags:"")+"\nDescription :\n"+desc+(chap?"\n\n"+chap:"")+"\n");'
     [ -s Prerecorded_lives/input_METADATA_faceless.txt ] \
       && echo "Titre du direct : $(grep -m1 '^Titre' Prerecorded_lives/input_METADATA_faceless.txt | sed 's/^Titre *: *//' | cut -c1-120)" \
       || echo "::warning::Pas de titre dans le plan de montage : titre habituel conservé."

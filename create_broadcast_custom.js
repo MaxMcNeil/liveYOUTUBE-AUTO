@@ -35,7 +35,12 @@ function parseMetadata(raw) {
     const afterLabel = raw.slice(descIndex).replace(/^Description\s*:\s*/i, '');
     description = afterLabel.trim();
   }
-  return { title, description };
+  // Tags / Langue : lignes de la fiche (Faceless, Montage, ou ton input_METADATA.txt), jamais dans la description
+  const tagsLine = (raw.match(/^(?:Tags|Mots-clés(?: YouTube)?)[ \t]*:[ \t]*(.*)$/im) || [])[1] || '';
+  const tags = [...new Set(tagsLine.split(/[,،]/).map((t) => t.replace(/[#<>]/g, '').replace(/\s+/g, ' ').trim()).filter((t) => t.length >= 2))];
+  const langue = ((raw.match(/^Langue[ \t]*:[ \t]*([a-z]{2})\b/im) || [])[1] || '').toLowerCase();
+  description = description.split('\n').filter((l) => !/^(?:Tags|Mots-clés(?: YouTube)?|Langue)\s*:/i.test(l)).join('\n').trim();
+  return { title, description, tags, langue };
 }
 
 async function cancelOnly(id) {
@@ -51,6 +56,8 @@ async function cancelOnly(id) {
   console.log(`Direct programmé ${id} supprimé de la chaîne.`);
 }
 
+let FICHE = { tags: [], langue: '' };
+
 async function main() {
   if (process.env.CANCEL_ID) return cancelOnly(process.env.CANCEL_ID.trim());
   if (!fs.existsSync(METADATA_PATH) && !process.env.SCHEDULED_AT && !process.env.REUSE_ID) {
@@ -59,7 +66,8 @@ async function main() {
   }
 
   const raw = fs.existsSync(METADATA_PATH) ? fs.readFileSync(METADATA_PATH, 'utf-8') : '';
-  const { title, description } = parseMetadata(raw);
+  const { title, description, tags, langue } = parseMetadata(raw);
+  FICHE = { tags, langue };
 
   // direct PROGRAMMÉ (SCHEDULED_AT) ou reprise d'un direct programmé (REUSE_ID) : il faut un titre pour l'annonce
   const SCHEDULED_AT = (process.env.SCHEDULED_AT || '').trim();
@@ -182,6 +190,7 @@ async function main() {
         console.log(`Direct programmé ${REUSE_ID} rattaché au flux : il démarre avec la diffusion.`);
         if (ID_FILE) fs.writeFileSync(ID_FILE, REUSE_ID);
         await poserMiniature(youtube, REUSE_ID);
+        await habiller(youtube, REUSE_ID);
         return;
       }
       console.log(`Direct programmé ${REUSE_ID} introuvable ou déjà terminé (${st || 'supprimé'}) : un nouveau direct est créé.`);
@@ -224,6 +233,26 @@ async function main() {
   console.log(`Broadcast ${broadcast.id} lié au flux persistant ${YOUTUBE_STREAM_ID}.`);
   if (ID_FILE) fs.writeFileSync(ID_FILE, broadcast.id);
   await poserMiniature(youtube, broadcast.id);
+  await habiller(youtube, broadcast.id);
+}
+
+// FICHE du direct : mots-clés YouTube, catégorie « Actualités et politique » (25) et langue — posés sur la vidéo du direct
+// juste après sa création. Le LIEU n'existe plus dans l'API YouTube (YouTube Studio seulement). Jamais bloquant.
+async function habiller(youtube, id) {
+  if (!id) return;
+  try {
+    const { data } = await youtube.videos.list({ part: ['snippet'], id: [id] });
+    const sn = data.items?.[0]?.snippet;
+    if (!sn) { console.log(`Fiche du direct : vidéo ${id} pas encore visible — mots-clés non posés.`); return; }
+    const lang = FICHE.langue || (/[\u0600-\u06FF]/.test(sn.title || '') ? 'ar' : 'fr');
+    let total = 0;
+    const tags = (FICHE.tags.length ? FICHE.tags : sn.tags || []).filter((t) => (total += t.length + 2) <= 480).slice(0, 30);
+    await youtube.videos.update({
+      part: ['snippet'],
+      requestBody: { id, snippet: { title: sn.title, description: sn.description, categoryId: process.env.CATEGORIE_YT || '25', tags, defaultLanguage: lang, defaultAudioLanguage: lang } },
+    });
+    console.log(`Fiche du direct : ${tags.length} mot(s)-clé(s), catégorie ${process.env.CATEGORIE_YT || '25'}, langue ${lang}.`);
+  } catch (e) { console.log(`::warning::Fiche du direct (mots-clés / catégorie / langue) non posée (${e.message}).`); }
 }
 
 // MINIATURE du direct (16:9, faite par Faceless ou Montage LV final, ou image déposée) : posée dès la création.

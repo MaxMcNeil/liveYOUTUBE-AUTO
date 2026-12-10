@@ -1,0 +1,60 @@
+name: Vidéo programmée (vidéo horizontale → YouTube, tout compris)
+
+# LA VIDÉO HORIZONTALE PART TOUTE SEULE — aucun cron :
+#   Montage LV final ou Faceless live arabic lance ce workflow dès que sa vidéo est publiée (ou toi : Run workflow).
+#   Il prend le DERNIER résultat (aucun nom à retenir) et l'envoie en PRIVÉ PROGRAMMÉ sur la chaîne de sa LANGUE
+#   (fr → Le Journal du NON, ar → Gulf Think-Tank) avec : titre, description (mots-clés + hashtags), mots-clés YouTube,
+#   catégorie Actualités et politique, langue, miniature « première » 16:9, sortie au meilleur créneau de ton public.
+#   La version VERTICALE reste pour ton direct (Prerecorded live : miniature « direct », mots-clés, catégorie, langue posés aussi).
+#   Pas possible par l'API YouTube : le LIEU et le mode « Première » (compte à rebours) → YouTube Studio si tu y tiens.
+#   Relancer ne renvoie jamais deux fois la même vidéo (même titre déjà sur la chaîne = rien n'est envoyé).
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Quelle vidéo horizontale envoyer (le DERNIER résultat de…)"
+        type: choice
+        options: ["Montage LV final", "Faceless live arabic"]
+        default: "Montage LV final"
+      quand:
+        description: "Sortie (heure de Paris, AAAA-MM-JJ HH:MM). Vide = meilleur jour de ton public, à l'heure des vidéos"
+        required: false
+        default: ""
+  repository_dispatch:
+    types: [video-programmee]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-programmee
+  cancel-in-progress: false
+
+jobs:
+  envoyer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE: ${{ inputs.source || github.event.client_payload.source || 'Montage' }}
+      QUAND: ${{ inputs.quand }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q requests
+      - name: Récupérer la vidéo horizontale, sa miniature et sa fiche
+        env:
+          GH_TOKEN: ${{ secrets.PUBLI_TOKEN || github.token }}
+        run: python3 scripts/video_programmee.py preparer
+      - name: Ce qui marche sur ta chaîne (meilleurs jours)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "tableau-de-bord-$CHAINE" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord pour « $CHAINE » : créneau par défaut."
+      - name: Envoyer sur YouTube en privé programmé
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ env.CHAINE == 'ar' && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
+          HEURE_REPORTAGES: ${{ env.CHAINE == 'ar' && vars.HEURE_REPORTAGES_AR || vars.HEURE_REPORTAGES_FR }}
+          HEURE_VIDEO: ${{ env.CHAINE == 'ar' && vars.HEURE_VIDEO_AR || vars.HEURE_VIDEO_FR }}
+        run: python3 scripts/video_programmee.py envoyer
