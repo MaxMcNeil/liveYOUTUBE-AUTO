@@ -1,24 +1,35 @@
-name: Vidéo programmée — ta Première (vidéo horizontale → YouTube, tout compris)
+name: Publication automatique — direct vertical immédiat + Première horizontale (≤ 48 h)
 
-# LA VIDÉO HORIZONTALE PART TOUTE SEULE — aucun cron :
-#   Montage LV final ou Faceless live arabic lance ce workflow dès que sa vidéo est publiée (ou toi : Run workflow).
-#   Il prend le DERNIER résultat (aucun nom à retenir) et l'envoie en PRIVÉ PROGRAMMÉ sur la chaîne de sa LANGUE
-#   (fr → Le Journal du NON, ar → Gulf Think-Tank) avec : titre, description (mots-clés + hashtags), mots-clés YouTube,
-#   catégorie (ar : People & Blogs, fr : Actualités et politique), langue, miniature « première » 16:9, sortie au meilleur créneau de ton public.
-#   La version VERTICALE reste pour ton direct (Prerecorded live : miniature « direct », mots-clés, catégorie, langue posés aussi).
-#   Traitée comme ta PREMIÈRE (miniature de la première, sans le mot « première » écrit dessus). La case « Première »
-#   et le LIEU ne sont pas dans les réglages officiels de l'API : si besoin, tu les coches dans YouTube Studio.
-#   Relancer ne renvoie jamais deux fois la même vidéo (même titre déjà sur la chaîne = rien n'est envoyé).
+# TOUT PART TOUT SEUL — aucun cron : Montage LV final ou Faceless live arabic lance ce workflow dès qu'une vidéo finale
+# est publiée (ou toi : Run workflow). Il prend le DERNIER résultat (aucun nom à retenir) et la chaîne de sa LANGUE
+# (fr → Le Journal du NON, ar → Gulf Think-Tank ; une autre langue n'est jamais envoyée sur ces chaînes).
+#
+#   🔴 VERSION VERTICALE → DIRECT IMMÉDIAT (Prerecorded_Live_Now « maintenant », public) : miniature « direct » 16:9,
+#      titre, description, mots-clés, catégorie, langue posés par le direct. Sécurités : si un direct tourne déjà sur la
+#      chaîne (ton direct OBS par exemple), il attend qu'il finisse (jusqu'à 5 h) au lieu de lui couper la clé ; jamais deux
+#      fois la même vidéo (même titre lancé dans les 24 h = rien).
+#   🎬 VERSION HORIZONTALE → PREMIÈRE PROGRAMMÉE au pic d'audience dans les 48 h : meilleur jour de ton public (tableau de
+#      bord) à l'heure de pointe de la chaîne (variables HEURE_VIDEO_FR / HEURE_VIDEO_AR ; sinon 18:30 Paris / 20:30 Riyad).
+#      L'API YouTube ne donne pas l'audience heure par heure : règle l'heure de pointe d'après YouTube Studio → Statistiques →
+#      Audience → « Quand vos spectateurs sont sur YouTube ». Miniature 16:9 (sans le mot « première »), titre, description
+#      (mots-clés + hashtags), mots-clés YouTube, catégorie (ar : People & Blogs, fr : Actualités et politique), langue.
+#      La case « Première » et le LIEU ne sont pas dans l'API : si besoin, coche-les dans YouTube Studio.
+#      Jamais deux fois la même vidéo (même titre déjà sur la chaîne = rien n'est envoyé).
 on:
   workflow_dispatch:
     inputs:
       source:
-        description: "Quelle vidéo horizontale envoyer (le DERNIER résultat de…)"
+        description: "Quelle vidéo (le DERNIER résultat de…)"
         type: choice
         options: ["Montage LV final", "Faceless live arabic"]
         default: "Montage LV final"
+      faire:
+        description: "Quoi lancer"
+        type: choice
+        options: ["direct vertical + Première horizontale", "Première horizontale seulement", "direct vertical seulement"]
+        default: "direct vertical + Première horizontale"
       quand:
-        description: "Sortie (heure de Paris, AAAA-MM-JJ HH:MM). Vide = meilleur jour de ton public, à l'heure des vidéos"
+        description: "Première : sortie imposée (heure de Paris, AAAA-MM-JJ HH:MM). Vide = pic d'audience dans les 48 h"
         required: false
         default: ""
   repository_dispatch:
@@ -26,19 +37,46 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
-concurrency:
-  group: video-programmee
-  cancel-in-progress: false
+env:
+  SOURCE: ${{ inputs.source || github.event.client_payload.source || 'Montage' }}
+  OWNER: ${{ github.repository_owner }}
 
 jobs:
-  envoyer:
+  direct:
+    if: github.event_name == 'repository_dispatch' || inputs.faire != 'Première horizontale seulement'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    concurrency:
+      group: publication-direct
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q requests
+      - name: Lire la fiche du dernier résultat (langue → chaîne)
+        env:
+          GH_TOKEN: ${{ secrets.PUBLI_TOKEN || github.token }}
+          SANS_VIDEO: "1"
+        run: python3 scripts/video_programmee.py preparer
+      - name: 🔴 Lancer le direct vertical maintenant (après tout direct déjà en cours, sans doublon)
+        if: env.VERTICALE == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ env.CHAINE == 'ar' && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
+        run: python3 scripts/video_programmee.py direct
+
+  premiere:
+    if: github.event_name == 'repository_dispatch' || inputs.faire != 'direct vertical seulement'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    concurrency:
+      group: publication-premiere
+      cancel-in-progress: false
     env:
-      SOURCE: ${{ inputs.source || github.event.client_payload.source || 'Montage' }}
       QUAND: ${{ inputs.quand }}
-      OWNER: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@v5
       - run: pip install -q requests
@@ -47,11 +85,13 @@ jobs:
           GH_TOKEN: ${{ secrets.PUBLI_TOKEN || github.token }}
         run: python3 scripts/video_programmee.py preparer
       - name: Ce qui marche sur ta chaîne (meilleurs jours)
+        if: env.HORIZONTALE == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "tableau-de-bord-$CHAINE" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord pour « $CHAINE » : créneau par défaut."
-      - name: Envoyer sur YouTube en privé programmé
+          gh release download "tableau-de-bord-$CHAINE" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord pour « $CHAINE » : premier créneau à l'heure de pointe."
+      - name: 🎬 Envoyer la Première (privé programmé, pic d'audience ≤ 48 h)
+        if: env.HORIZONTALE == '1'
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
