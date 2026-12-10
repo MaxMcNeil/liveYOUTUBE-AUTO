@@ -83,7 +83,11 @@ def source_montage():
     rels = [r for r in rels if any(re.match(r"^A-PUBLIER-.*\.mp4$", a["name"]) for a in r["assets"])]
     if not rels:
         raise RuntimeError("aucun résultat Montage LV final avec une vidéo à publier (A-PUBLIER-….mp4)")
-    rel = max(rels, key=lambda r: r["published_at"])          # le DERNIER résultat : celui que le direct prendra aussi
+    tag = (os.environ.get("TAG") or "").strip()                # résultat précis envoyé par le Montage (chaîne)
+    exact = [r for r in rels if tag and r["tag_name"] == tag]
+    if tag and not exact:
+        print(f"::warning::release « {tag} » introuvable ou sans vidéo à publier : dernier résultat pris à la place")
+    rel = exact[0] if exact else max(rels, key=lambda r: r["published_at"])   # sinon le DERNIER résultat
     noms = [a["name"] for a in rel["assets"]]
     hs = sorted(n for n in noms if re.match(r"^A-PUBLIER-.*-HORIZONTAL\.mp4$", n))
     vertical = any(re.match(r"^A-PUBLIER-.*-VERTICAL\.mp4$", n) for n in noms)
@@ -166,6 +170,83 @@ def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=()):
 JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
 
+def _duree_s(iso):
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", iso or "")
+    return sum(int(x or 0) * k for x, k in zip(m.groups(), (86400, 3600, 60, 1))) if m else 0
+
+
+def premieres_prevues(A):
+    """Jours où une autre vidéo LONGUE (plus de 3 min : Première, reportage) est déjà programmée : jamais deux Premières le
+    même jour (elles se voleraient le public). Les Shorts ne comptent pas."""
+    jours = set()
+    try:
+        r = A.api("GET", f"{A.API_D}/channels", params={"part": "contentDetails", "mine": "true"}).json()
+        up = r["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        ids = [x["contentDetails"]["videoId"] for x in A.api("GET", f"{A.API_D}/playlistItems", params={"part": "contentDetails", "playlistId": up, "maxResults": 50}).json().get("items", [])]
+        if ids:
+            for v in A.api("GET", f"{A.API_D}/videos", params={"part": "status,contentDetails", "id": ",".join(ids)}).json().get("items", []):
+                t = v["status"].get("publishAt")
+                if t and _duree_s(v["contentDetails"].get("duration")) > 180:
+                    q = dt.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(A.TZ)
+                    if q > dt.datetime.now(A.TZ):
+                        jours.add(q.date())
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::Premières déjà prévues non lues ({e}) : seul le créneau exact est évité")
+    return jours
+
+
+def lier_shorts(A, vid, video, langue):
+    """Première tirée d'un REPORTAGE de live : ajoute « ▶ Vidéo complète : <lien> » en tête de la description des Shorts du même
+    sujet (l'API YouTube ne permet pas de régler la « vidéo associée » d'un Short ; le lien en description, si). Les Shorts
+    viennent de la release Push-overlay du live : reportages.json (Shorts de chaque reportage), publication.json (fichiers),
+    programme.json (identifiants YouTube). Aucune règle de nom à retenir."""
+    m = re.search(r"reportage-([A-Za-z0-9]+)-(.*?)(?:_beaute|_yeux|-HORIZONTAL|\.mp4)", video or "")
+    if not m:
+        return ""
+    rid, slug = m.group(1), m.group(2)[:20]
+    repo = f"{OWNER}/Push-overlay"
+    rels = json.loads(gh("api", f"repos/{repo}/releases?per_page=30"))
+    rels = [r for r in rels if r["tag_name"].startswith("out-chaine-")
+            and {"reportages.json", "programme.json", "publication.json"} <= {a["name"] for a in r["assets"]}]
+    for rel in sorted(rels, key=lambda r: r["published_at"], reverse=True)[:8]:
+        d = P / "liens" / rel["tag_name"]
+        d.mkdir(parents=True, exist_ok=True)
+        gh("release", "download", rel["tag_name"], "--repo", repo, "--dir", str(d), "--clobber",
+           "-p", "reportages.json", "-p", "programme.json", "-p", "publication.json")
+        R = json.load(open(d / "reportages.json", encoding="utf-8"))
+        rep = next((r for r in R.get("reportages", []) if r.get("id") == rid and slug[:12] in (r.get("fichier") or "")), None)
+        if not rep:
+            continue
+        pub = json.load(open(d / "publication.json", encoding="utf-8"))
+        prog = json.load(open(d / "programme.json", encoding="utf-8"))
+        lien = f"https://youtu.be/{vid}"
+        ligne = f"▶ {'الفيديو الكامل' if langue == 'ar' else 'Vidéo complète'} : {lien}"
+        faits = []
+        for titre in rep.get("shorts") or []:
+            fich = next((v["fichier"] for v in pub.get("videos", []) if v.get("type") == "short" and v.get("titre") == titre), None)
+            sid = (prog.get(fich) or {}).get("id") if fich else None
+            if not sid:
+                continue
+            it = (A.api("GET", f"{A.API_D}/videos", params={"part": "snippet", "id": sid}).json().get("items") or [None])[0]
+            if not it:
+                continue
+            sn = it["snippet"]
+            if lien in (sn.get("description") or ""):
+                faits.append(sid)
+                continue
+            corps = {"id": sid, "snippet": {k: sn[k] for k in ("title", "categoryId", "tags", "defaultLanguage", "defaultAudioLanguage") if sn.get(k)}}
+            corps["snippet"]["description"] = (ligne + "\n\n" + (sn.get("description") or ""))[:5000]
+            r = A.api("PUT", f"{A.API_D}/videos", params={"part": "snippet"}, json=corps)
+            if r.status_code == 200:
+                faits.append(sid)
+            else:
+                print(f"::warning::Short {sid} : lien non ajouté ({r.status_code} {r.text[:120]})")
+        if not rep.get("shorts"):
+            return "aucun Short lié à ce reportage"
+        return f"🔗 lien de la Première ajouté en tête de la description de {len(faits)}/{len(rep['shorts'])} Short(s) du même sujet"
+    return ""
+
+
 def envoyer():
     sys.path.insert(0, str(Path(__file__).parent))
     import apres_live as A                                  # mêmes réglages et même envoi que les Shorts / reportages
@@ -204,7 +285,10 @@ def envoyer():
         except Exception:  # noqa: BLE001
             score = {}
         heure = os.environ.get("HEURE_VIDEO") or A.H_REP
-        quand, pourquoi = creneau_48h(score, heure, A.deja_programmes(), dt.datetime.now(A.TZ), A.TZ)
+        jours_pris = premieres_prevues(A)
+        quand, pourquoi = creneau_48h(score, heure, A.deja_programmes(), dt.datetime.now(A.TZ), A.TZ, dates_exclues=jours_pris)
+        if jours_pris:
+            print(f"Jour(s) déjà pris par une autre Première : {', '.join(sorted(d.strftime('%d/%m') for d in jours_pris))}")
         print(f"Créneau : {quand:%d/%m %H:%M} ({A.TZ.key}) — {pourquoi}")
     total, tags = 0, []
     for t in f["tags"]:
@@ -219,8 +303,13 @@ def envoyer():
                             headers={"Authorization": f"Bearer {A.TOK}", "Content-Type": "image/jpeg"},
                             data=(P / f["miniature"]).read_bytes(), timeout=120)
         note = "miniature ✓" if r.status_code == 200 else f"⚠ miniature refusée ({r.status_code} : {r.text[:120]})"
+    try:
+        liens = lier_shorts(A, vid, f["video"], f["langue"])
+    except Exception as e:  # noqa: BLE001 - jamais bloquant : la Première est déjà programmée
+        liens = f"⚠ lien vers les Shorts non ajouté ({str(e)[:150]})"
     p = quand.astimezone(A.PARIS)
     resume(f"### 🎬 Première programmée sur « {nom} »", "",
+           *([f"- {liens}"] if liens else []),
            f"- **{f['titre']}**", f"- sortie : **{A.JOURS[p.weekday()]} {p:%d/%m à %H:%M}** (heure de Paris) — https://youtu.be/{vid}",
            f"- {len(tags)} mot(s)-clé(s), catégorie {'People & Blogs' if A.AR else 'Actualités et politique'}, langue {f['langue']}, {note}",
            f"- source : {f['origine']}", "",

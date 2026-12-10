@@ -42,6 +42,7 @@ permissions:
 env:
   SOURCE: ${{ inputs.source || github.event.client_payload.source || 'Montage' }}
   OWNER: ${{ github.repository_owner }}
+  TAG: ${{ github.event.client_payload.tag }}   # résultat précis du Montage (chaîne) ; vide = le dernier
 
 jobs:
   direct:
@@ -98,4 +99,5 @@ jobs:
           GOOGLE_REFRESH_TOKEN: ${{ env.CHAINE == 'ar' && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
           HEURE_REPORTAGES: ${{ env.CHAINE == 'ar' && vars.HEURE_REPORTAGES_AR || vars.HEURE_REPORTAGES_FR }}
           HEURE_VIDEO: ${{ env.CHAINE == 'ar' && vars.HEURE_VIDEO_AR || vars.HEURE_VIDEO_FR }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/video_programmee.py envoyer
