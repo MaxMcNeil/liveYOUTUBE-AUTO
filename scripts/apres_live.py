@@ -199,7 +199,15 @@ def programmer():
     jours = (P.get("stats") or {}).get("jours") or []
     reps = [x for x in P["videos"] if x["type"] == "reportage" and x["fichier"] not in fait]
     shorts = [x for x in P["videos"] if x["type"] == "short" and x["fichier"] not in fait]
-    cr = creneaux(jours, H_REP, len(reps), pris, maintenant)
+    # REPORTAGES = vidéos HORIZONTALES : comme les Premières, au pic d'audience dans les 48 h (un par jour, meilleurs jours
+    # du public d'abord, à l'heure de pointe HEURE_VIDEO_FR / _AR) — plus jamais repoussés à la semaine suivante
+    from video_programmee import creneau_48h
+    score = {int(k): len(jours) - i for i, k in enumerate(jours)}
+    cr, p48, jours_pris = [], set(pris), set()
+    for _ in reps:
+        t, pourquoi = creneau_48h(score, os.environ.get("HEURE_VIDEO") or H_REP, p48, maintenant, TZ, jours_pris)
+        cr.append(t); p48.add(t); jours_pris.add(t.date())
+        print(f"Reportage → {t:%d/%m %H:%M} (pic d'audience, 48 h maximum)")
     cs = creneaux(jours, H_SHORT, len(shorts), pris | set(cr), maintenant)
     lignes = []
     plan = list(zip(reps, cr)) + list(zip(shorts, cs))

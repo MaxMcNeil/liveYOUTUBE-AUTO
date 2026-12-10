@@ -34,6 +34,7 @@ env:
   PUBLI_TOKEN: ${{ secrets.PUBLI_TOKEN }}
   HEURE_SHORTS: ${{ (inputs.chaine || github.event.client_payload.chaine) == 'ar' && vars.HEURE_SHORTS_AR || vars.HEURE_SHORTS_FR }}
   HEURE_REPORTAGES: ${{ (inputs.chaine || github.event.client_payload.chaine) == 'ar' && vars.HEURE_REPORTAGES_AR || vars.HEURE_REPORTAGES_FR }}
+  HEURE_VIDEO: ${{ (inputs.chaine || github.event.client_payload.chaine) == 'ar' && vars.HEURE_VIDEO_AR || vars.HEURE_VIDEO_FR }}
 
 jobs:
   # après TON direct arabe (l'appli Prompteur lance ce workflow) : les 3 prochains sujets Golfe à lire se préparent tout de suite

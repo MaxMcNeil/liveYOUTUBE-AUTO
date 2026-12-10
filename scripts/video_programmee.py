@@ -134,7 +134,7 @@ def preparer():
           f"\n  horizontale (Première) : {'oui' if video else 'non'} · verticale (direct) : {'oui' if vertical else 'non'}")
 
 
-def creneau_48h(score_jour, heure, pris, maintenant, tz):
+def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=()):
     """PREMIÈRE dans les 48 h, au PIC D'AUDIENCE : le meilleur jour du public (tableau de bord : minutes regardées en moyenne par jour de la
     semaine) parmi les créneaux possibles des 48 h, à l'heure de pointe de la chaîne. L'API YouTube ne donne pas l'audience
     heure par heure : l'heure de pointe se règle par chaîne (variables HEURE_VIDEO_FR / HEURE_VIDEO_AR, d'après YouTube Studio →
@@ -148,7 +148,7 @@ def creneau_48h(score_jour, heure, pris, maintenant, tz):
         t = dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
         while t in pris:
             t += dt.timedelta(minutes=30)
-        if debut <= t <= fin:
+        if debut <= t <= fin and t.date() not in dates_exclues:
             cands.append(t)
     if not cands:                                     # rattrapage : le plus tôt possible, arrondi au quart d'heure
         t = debut + dt.timedelta(minutes=(15 - debut.minute % 15) % 15)
