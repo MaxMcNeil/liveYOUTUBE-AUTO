@@ -122,6 +122,18 @@ jobs:
           KEY_AR: ${{ secrets.YOUTUBE_STREAM_KEY_AR }}
         run: bash diffuser.sh
 
+      - name: 📝 Préparer les 3 prochains sujets Golfe (Push-overlay « Sujets du jour Golfe »)
+        # après un direct ARABE : les textes à lire pour les prochaines vidéos Faceless t'attendent demain matin (aucun cron)
+        if: always() && env.CHAINE == 'ar'
+        continue-on-error: true
+        env:
+          PUBLI_TOKEN: ${{ secrets.PUBLI_TOKEN }}
+        run: |
+          [ -n "$PUBLI_TOKEN" ] || { echo "Secret PUBLI_TOKEN absent : sujets Golfe non lancés (Run workflow dans Push-overlay)."; exit 0; }
+          curl -fsS -X POST -H "Authorization: Bearer $PUBLI_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository_owner }}/Push-overlay/dispatches" -d '{"event_type":"sujets-golfe"}' \
+            && echo "### 📝 3 sujets Golfe en préparation (Push-overlay, release « sujets-golfe »)" >> "$GITHUB_STEP_SUMMARY"
+
   # ------------------------------------------------------------------ 2) PROGRAMMER (ou annuler) un direct
   programmer:
     needs: quand
@@ -344,3 +356,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release delete "programme-$CHAINE" --repo "${{ github.repository }}" -y --cleanup-tag || true
+
+      - name: 📝 Préparer les 3 prochains sujets Golfe (Push-overlay « Sujets du jour Golfe »)
+        # après un direct ARABE : les textes à lire pour les prochaines vidéos Faceless t'attendent demain matin (aucun cron)
+        if: always() && env.CHAINE == 'ar'
+        continue-on-error: true
+        env:
+          PUBLI_TOKEN: ${{ secrets.PUBLI_TOKEN }}
+        run: |
+          [ -n "$PUBLI_TOKEN" ] || { echo "Secret PUBLI_TOKEN absent : sujets Golfe non lancés (Run workflow dans Push-overlay)."; exit 0; }
+          curl -fsS -X POST -H "Authorization: Bearer $PUBLI_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository_owner }}/Push-overlay/dispatches" -d '{"event_type":"sujets-golfe"}' \
+            && echo "### 📝 3 sujets Golfe en préparation (Push-overlay, release « sujets-golfe »)" >> "$GITHUB_STEP_SUMMARY"

@@ -14,6 +14,7 @@ import datetime as dt
 import html
 import json
 import os
+import re
 import sys
 
 import requests
@@ -23,6 +24,8 @@ API_D = "https://www.googleapis.com/youtube/v3"
 JOURS = int(os.environ.get("JOURS", "28"))
 CHAINE = os.environ.get("CHAINE_NOM", "ta chaîne")
 N_RETENTION = int(os.environ.get("N_RETENTION", "10"))
+# REPÈRE « valeur ajoutée » (10/12/2026 : historique, mécanisme, projection dans tous les textes à lire) : avant / après comparés
+REPERE = os.environ.get("REPERE_VALEUR", "2026-12-10")
 
 
 def jeton():
@@ -59,6 +62,54 @@ def get(url, **params):
         sys.exit("::error::L'API « YouTube Analytics API » n'est pas activée dans ton projet Google Cloud. Console Google Cloud → "
                  "API et services → Bibliothèque → « YouTube Analytics API » → Activer, puis relance.")
     return r
+
+
+CHAP = re.compile(r"^\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s+[-–—:]?\s*(.+?)\s*$")
+
+
+def chapitres(desc):
+    """Chapitres de la description (« 0:00 Titre ») : [(secondes, titre)], seulement s'ils commencent à 0:00."""
+    out = []
+    for l in (desc or "").splitlines():
+        m = CHAP.match(l)
+        if m:
+            out.append((int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3)), m.group(4)[:70]))
+    return out if len(out) >= 2 and out[0][0] == 0 else []
+
+
+SOUS_TITRES_OK = True
+
+
+def paroles_a(vid, t, fen=25):
+    """Ce que TU disais vers la seconde t (sous-titres automatiques de ta propre vidéo) — sinon None. Jamais bloquant."""
+    global SOUS_TITRES_OK
+    if not SOUS_TITRES_OK:
+        return None
+    try:
+        r = get(f"{API_D}/captions", part="snippet", videoId=vid)
+        if r.status_code != 200:
+            SOUS_TITRES_OK = r.status_code not in (401, 403)       # autorisation sans accès aux sous-titres : on n'insiste pas
+            return None
+        pistes = r.json().get("items", [])
+        if not pistes:
+            return None
+        pistes.sort(key=lambda c: (c["snippet"].get("trackKind") != "standard", c["snippet"].get("trackKind") != "asr"))
+        d = get(f"{API_D}/captions/{pistes[0]['id']}", tfmt="srt")
+        if d.status_code != 200:
+            SOUS_TITRES_OK = d.status_code not in (401, 403)
+            return None
+        mots = []
+        for bloc in d.text.replace("\r", "").split("\n\n"):
+            ls = bloc.strip().split("\n")
+            m = re.match(r"(\d+):(\d+):(\d+)[,.]\d+", ls[1] if len(ls) > 1 else "")
+            if m:
+                s0 = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+                if t - fen <= s0 <= t + fen:
+                    mots.append(" ".join(ls[2:]))
+        txt = re.sub(r"\s+", " ", " ".join(mots)).strip()
+        return txt[:260] or None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def rapport(debut, fin, metrics, **kw):
@@ -128,7 +179,7 @@ def main():
         for v in j.get("items", []):
             infos[v["id"]] = {"titre": v["snippet"]["title"], "date": v["snippet"]["publishedAt"][:10],
                               "duree": iso_duree(v["contentDetails"].get("duration")),
-                              "live": "liveStreamingDetails" in v}
+                              "live": "liveStreamingDetails" in v, "description": v["snippet"].get("description", "")}
 
     # ------------------------------------------------ chaîne : période vs période précédente
     M = "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost"
@@ -182,7 +233,20 @@ def main():
             if d > chute:
                 chute, t_chute = d, pts[k + 2][0] * dur
         rel = sum(p[2] for p in pts) / len(pts)
+        # LE SUJET QUI FAIT PARTIR : perte de public chapitre par chapitre (vidéos avec chapitres dans la description)
+        chs, pire = chapitres(infos[vid].get("description")), None
+        pertes_ch = []
+        for k, (c0, nomc) in enumerate(chs):
+            c1 = chs[k + 1][0] if k + 1 < len(chs) else dur
+            if dur and c1 > c0 and c0 < dur:
+                perte = a(c0 / dur) - a(min(c1, dur) / dur)
+                pertes_ch.append({"titre": nomc, "debut": c0, "fin": c1, "perte": round(perte, 3), "par_min": round(perte / max(1, (c1 - c0) / 60), 4)})
+        if len(pertes_ch) >= 2:
+            pire = max(pertes_ch[1:] or pertes_ch, key=lambda x: x["par_min"])    # hors 1er chapitre (zapping du début)
+        # CE QUE TU DISAIS au moment de la plus grosse fuite (sous-titres automatiques ; utile surtout pour les directs, sans chapitres)
+        dit = paroles_a(vid, t_chute) if t_chute and chute >= 0.06 else None
         ret.append({"video": vid, "titre": infos[vid]["titre"], "date": infos[vid]["date"], "duree": dur, "live": infos[vid]["live"],
+                    "chapitres": pertes_ch, "pire_chapitre": pire, "dit_a_la_fuite": dit,
                     "a30s": r30, "a10": r10, "mi": mid, "chute": chute, "t_chute": t_chute, "relative": rel,
                     "courbe": [(round(p[0], 3), round(p[1], 3)) for p in pts]})
 
@@ -206,7 +270,12 @@ def main():
         if r["a30s"] is not None and r["a30s"] < 0.55:
             C.append(f"⚠ « {r['titre'][:60]} » : seulement {r['a30s'] * 100:.0f} % encore là à 30 s → l'ouverture ne tient pas la promesse de la miniature (le choc d'abord).")
         if r["t_chute"] and r["chute"] >= 0.08:
-            C.append(f"✂ « {r['titre'][:60]} » : la plus grosse fuite est vers {mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} points) → regarde ce passage.")
+            C.append(f"✂ « {r['titre'][:60]} » : la plus grosse fuite est vers {mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} points)"
+                     + (f" — tu disais : « {r['dit_a_la_fuite']} »" if r.get("dit_a_la_fuite") else " → regarde ce passage."))
+        if r.get("pire_chapitre") and r["pire_chapitre"]["perte"] >= 0.05:
+            pc = r["pire_chapitre"]
+            C.append(f"📉 « {r['titre'][:50]} » : le passage qui fait partir le plus, c'est « {pc['titre']} » ({mmss(pc['debut'])}–{mmss(pc['fin'])}, "
+                     f"−{pc['perte'] * 100:.0f} points) → sujet, ouverture ou longueur à revoir.")
     if ctr:
         faibles = [v for v in vids if v.get("ctr") is not None and (v.get("impressions") or 0) >= 500 and v["ctr"] < 0.03]
         for v in faibles[:3]:
@@ -216,6 +285,30 @@ def main():
     if src:
         top = src[0]
         C.append(f"📈 Ton public vient d'abord de : {NOMS.get(top['insightTrafficSourceType'], top['insightTrafficSourceType'])} ({top['views']} vues).")
+    if not SOUS_TITRES_OK and any(r["t_chute"] and r["chute"] >= 0.06 for r in ret):
+        C.append("🔤 Pour voir CE QUE TU DISAIS au moment où le public part, l'autorisation Google doit aussi lire tes sous-titres : "
+                 "refais l'autorisation avec le lien du README en ajoutant le droit youtube.force-ssl (optionnel, le reste marche sans).")
+    # AVANT / APRÈS « valeur ajoutée » : durée moyenne regardée et part regardée, vidéos publiées avant vs depuis le repère
+    def moy(xs):
+        xs = [x for x in xs if x is not None]
+        return sum(xs) / len(xs) if xs else None
+    for live, nomf in ((True, "directs"), (False, "vidéos")):
+        av = [v for v in vids if v.get("live") == live and v.get("date") and v["date"] < REPERE and (v.get("views") or 0) >= 20]
+        ap = [v for v in vids if v.get("live") == live and v.get("date") and v["date"] >= REPERE and (v.get("views") or 0) >= 20]
+        if not (av or ap):
+            continue
+        if not ap:
+            C.append(f"🧪 Valeur ajoutée (depuis le {REPERE[8:10]}/{REPERE[5:7]}) : pas encore de {nomf} publiés depuis — comparaison au prochain tableau de bord.")
+            continue
+        d_av, d_ap = moy([v.get("averageViewDuration") for v in av]), moy([v.get("averageViewDuration") for v in ap])
+        p_av, p_ap = moy([v.get("averageViewPercentage") for v in av]), moy([v.get("averageViewPercentage") for v in ap])
+        if d_av is None:
+            C.append(f"🧪 Valeur ajoutée — {nomf} depuis le {REPERE[8:10]}/{REPERE[5:7]} : durée moyenne regardée {mmss(d_ap or 0)} ({len(ap)}) — pas de point de comparaison avant.")
+            continue
+        sens = "✅ en hausse" if (d_ap or 0) > d_av * 1.05 else ("❌ en baisse" if (d_ap or 0) < d_av * 0.95 else "≈ stable")
+        C.insert(0, f"🧪 Valeur ajoutée — {nomf} : durée moyenne regardée {mmss(d_ap or 0)} depuis le {REPERE[8:10]}/{REPERE[5:7]} ({len(ap)}) "
+                    f"contre {mmss(d_av)} avant ({len(av)}) {sens}"
+                    + ("" if p_av is None or p_ap is None else f" · part regardée {p_ap:.0f} % contre {p_av:.0f} %") + ".")
     # OBJECTIFS (plan de rétention du 02/12/2026) : à suivre d'un lancement à l'autre
     if ret:
         m10 = sum(r["a10"] for r in ret) / len(ret)
@@ -320,6 +413,17 @@ def main():
         for r in ret:
             L.append(f"| {r['titre'][:55].replace('|', '/')} | {'—' if r['a30s'] is None else f'{r['a30s'] * 100:.0f} %'} | {r['a10'] * 100:.0f} % | {r['mi'] * 100:.0f} % | "
                      f"{'' if not r['t_chute'] else f'{mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} pts)'} |")
+        ch_ = [r for r in ret if len(r.get("chapitres") or []) >= 2]
+        if ch_:
+            L += ["", "## Ce qui fait partir, passage par passage (chapitres)", ""]
+            for r in ch_:
+                L += [f"**{r['titre'][:70]}**", "", "| Passage | Début | Public perdu | Par minute |", "|---|---|---|---|"]
+                L += [f"| {c['titre'].replace('|', '/')} | {mmss(c['debut'])} | {c['perte'] * 100:.0f} pts | {c['par_min'] * 100:.1f} |" for c in r["chapitres"]]
+                L.append("")
+        dits = [r for r in ret if r.get("dit_a_la_fuite")]
+        if dits:
+            L += ["", "## Ce que tu disais au moment où le public part", ""]
+            L += [f"- **{r['titre'][:60]}** vers {mmss(r['t_chute'])} (−{r['chute'] * 100:.0f} pts) : « {r['dit_a_la_fuite']} »" for r in dits]
     if pays:
         L += ["", "## Pays", "", "| Pays | Vues | % | Heures | Abonnés + |", "|---|---|---|---|---|"]
         for p_ in pays[:10]:
