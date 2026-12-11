@@ -95,6 +95,52 @@ nécessaire (`GITHUB_TOKEN`) est fourni automatiquement par Actions.
 Si aucune des deux releases n'existe (ou est vide), le live démarre
 normalement, simplement sans musique/voix de fond.
 
+## 🔴 Après le live (`apres-live.yml`) — déclenché par l'app Prompteur, jamais par horaire
+
+8 min après la ligne CLÔTURE de ton prompteur, l'app lance **Après le live** :
+1. attend la fin réelle du direct (détection de fin), récupère le replay (YouTube bloque GitHub : il passe par ton
+   Drive `lives-obs` via Termux) et lance **Video to Shorts** (Push-overlay) ;
+2. une fois les Shorts rendus (release `out-chaine-live-<id>` de Push-overlay), **programme** les Shorts sur la bonne
+   chaîne, avec titre, description (tags dedans), hashtags, catégorie et miniature ;
+3. les reportages 📼 d'un live FR partent au fond vert (« plateau horizontal ») → Montage LV final → **Publication
+   automatique** ci-dessous (Première).
+
+### Créneaux des Shorts (heure de Paris)
+**Le Journal du NON** : **1 Short par jour**, au créneau top **du jour** (public 40 ans +, mobile) — midi en semaine
+(pause déjeuner), 09:30 le week-end. Jamais à moins de 2 h, jamais sur un créneau déjà pris (décalé de 30 min).
+Un Short et une Première peuvent sortir le même jour.
+
+| Lun | Mar | Mer | Jeu | Ven | Sam | Dim |
+|---|---|---|---|---|---|---|
+| 12:00 | 12:00 | 12:00 | 12:00 | 12:00 | 09:30 | 09:30 |
+
+À changer sans toucher au code : variable `CRENEAUX_SHORTS_FR` = 7 heures du lundi au dimanche, ex.
+`gh variable set CRENEAUX_SHORTS_FR -b "12:00,12:00,12:00,12:00,12:00,09:30,09:30" -R MaxMcNeil/liveYOUTUBE-AUTO`.
+**Gulf Think-Tank** : 2 Shorts par jour (`HEURE_SHORTS_AR`, puis `HEURE_SHORTS_2`, défaut 13:00 et 22:00 heure de Riyad) ;
+`SHORTS_PAR_JOUR` force un autre nombre.
+
+## 🎬 Publication automatique (`video-programmee.yml`) — Première horizontale ≤ 48 h
+
+Déclenchée par Montage LV final (et Faceless) à la fin d'un montage, avec le **nom exact de sa release** (jamais la
+vidéo d'un autre montage, même si deux finissent en même temps) :
+- **Première horizontale** au meilleur créneau des 48 h : d'abord mercredi / jeudi / dimanche, puis mardi / vendredi,
+  puis samedi, lundi en dernier ; à jour égal, celui où ton public regarde le plus (tableau de bord). **Jamais deux
+  Premières le même jour** (une autre vidéo longue déjà programmée ce jour-là → jour suivant) ; jamais à moins de 90 min.
+- **Direct vertical immédiat** si le montage a aussi une version verticale (anti-doublon, attend la fin d'un direct en cours).
+- Titre, description avec tags, hashtags, miniature, catégorie : **Le Journal du NON = Actualités et politique (25)**,
+  **Gulf Think-Tank = People & Blogs (22)**. Le mot « première » n'est jamais écrit sur une miniature.
+- **Lien vers les Shorts** : l'API YouTube ne permet pas de régler la « vidéo associée » d'un Short. Quand la Première
+  vient d'un reportage de live, `▶ Vidéo complète : <lien>` est ajouté **en tête de la description** des Shorts du même
+  sujet (repérés grâce à `reportages.json`, `publication.json` et `programme.json` de la release Push-overlay).
+
+| Première (Paris) | Lun | Mar | Mer | Jeu | Ven | Sam | Dim |
+|---|---|---|---|---|---|---|---|
+| heure | 20:30 (à éviter) | 20:30 | 20:30 | 20:30 | 20:30 | 10:30 | 13:30 |
+
+Pourquoi : en semaine, après le dîner et le JT, devant la TV (dans tes barres foncées 18-21 h de YouTube Studio) ;
+samedi matin (jamais le samedi soir) ; dimanche 30 min avant ton pic 14-16 h. À changer : variable
+`CRENEAUX_PREMIERE_FR` (7 heures du lundi au dimanche). Gulf Think-Tank garde une heure unique (`HEURE_VIDEO_AR`).
+
 ## Secrets requis (Settings > Secrets and variables > Actions)
 
 | Secret | Description |
@@ -103,6 +149,7 @@ normalement, simplement sans musique/voix de fond.
 | `YOUTUBE_STREAM_ID` | ID du flux persistant correspondant à cette clé (voir `list_streams.js` ci-dessous pour le retrouver) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Identifiants OAuth (Google Cloud Console, type "Desktop app") |
 | `GOOGLE_REFRESH_TOKEN` | Généré une seule fois via le workflow `google-auth-exchange.yml` |
+| `PUBLI_TOKEN` | (dans Montage LV final et Push-overlay) jeton GitHub pour déclencher les workflows en chaîne : `gh auth token \| gh secret set PUBLI_TOKEN -R MaxMcNeil/<dépôt>` |
 | `GH_PAT` | Fine-grained token (permission Secrets: Read/write) — seulement pour que `google-auth-exchange.yml` puisse enregistrer `GOOGLE_REFRESH_TOKEN` lui-même |
 
 ## Autorisation Google (une seule fois)
