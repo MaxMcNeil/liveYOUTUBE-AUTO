@@ -138,17 +138,21 @@ def preparer():
           f"\n  horizontale (Première) : {'oui' if video else 'non'} · verticale (direct) : {'oui' if vertical else 'non'}")
 
 
-def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=()):
+def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=(), poids=None):
     """PREMIÈRE dans les 48 h, au PIC D'AUDIENCE : le meilleur jour du public (tableau de bord : minutes regardées en moyenne par jour de la
     semaine) parmi les créneaux possibles des 48 h, à l'heure de pointe de la chaîne. L'API YouTube ne donne pas l'audience
     heure par heure : l'heure de pointe se règle par chaîne (variables HEURE_VIDEO_FR / HEURE_VIDEO_AR, d'après YouTube Studio →
     Statistiques → Audience → « Quand vos spectateurs sont sur YouTube »). Jamais à moins de 90 min, jamais sur un créneau pris
     (décalé de 30 min), jamais au-delà de 48 h : s'il ne reste aucun créneau à l'heure de pointe, la plus proche possible."""
-    hh, mm = (int(x) for x in heure.split(":"))
+    # heure : « HH:MM » (la même chaque jour) ou {jour de la semaine 0=lundi: « HH:MM »} (créneau top de CHAQUE jour)
     debut, fin = maintenant + dt.timedelta(minutes=90), maintenant + dt.timedelta(hours=48)
     cands = []
     for k in range(0, 3):
         d = (maintenant + dt.timedelta(days=k)).date()
+        h_ = heure.get(d.weekday()) if isinstance(heure, dict) else heure
+        if not h_:
+            continue
+        hh, mm = (int(x) for x in h_.split(":"))
         t = dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
         while t in pris:
             t += dt.timedelta(minutes=30)
@@ -161,6 +165,11 @@ def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=()):
             t += dt.timedelta(minutes=30)
         return t, "aucun créneau à l'heure de pointe dans les 48 h : au plus tôt"
     sc = {int(k): float(v) for k, v in (score_jour or {}).items()}
+    if poids:
+        # jours préférés du public (40 ans +, TV le soir) d'abord, puis tes minutes regardées ce jour-là, puis le plus tôt
+        best = max(cands, key=lambda t: (poids.get(t.weekday(), 1), sc.get(t.weekday(), 0), -t.timestamp()))
+        return best, (f"meilleur créneau des 48 h : {JOURS_FR[best.weekday()]} {best.strftime('%H:%M')}"
+                      + (f" ({sc.get(best.weekday(), 0):.0f} min regardées ce jour-là en moyenne)" if sc.get(best.weekday()) else ""))
     if sc:
         best = max(cands, key=lambda t: (sc.get(t.weekday(), 0), -t.timestamp()))
         return best, f"meilleur jour du public dans les 48 h ({JOURS_FR[best.weekday()]}, {sc.get(best.weekday(), 0):.0f} min regardées ce jour-là en moyenne)"
@@ -168,6 +177,20 @@ def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=()):
 
 
 JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+
+# PREMIÈRES Le Journal du NON (heure de Paris), public 40 ans + : en semaine 20:30 (après le dîner et le JT, devant la TV ;
+# dans tes barres foncées 18-21 h de YouTube Studio), samedi 10:30 (jamais le samedi soir), dimanche 13:30 (30 min avant
+# ton pic du dimanche 14-16 h). Jours préférés : mercredi, jeudi, dimanche ; lundi à éviter.
+# Réglable sans toucher au code : variable CRENEAUX_PREMIERE_FR = 7 heures de lundi à dimanche, ex. « 20:30,20:30,… ».
+PREMIERE_FR = ["20:30", "20:30", "20:30", "20:30", "20:30", "10:30", "13:30"]
+POIDS_PREMIERE_FR = {0: 0, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 3}
+
+
+def table_jours(var, defaut):
+    """{0..6: « HH:MM »} depuis une variable « h,h,h,h,h,h,h » (lundi → dimanche), sinon la table par défaut."""
+    v = [x.strip() for x in (os.environ.get(var) or "").split(",")]
+    ok = len(v) == 7 and all(re.fullmatch(r"\d{1,2}:\d{2}", x) for x in v)
+    return dict(enumerate(v if ok else defaut))
 
 
 def _duree_s(iso):
@@ -284,9 +307,11 @@ def envoyer():
             score = json.load(open("tableau.json", encoding="utf-8")).get("jours") or {}
         except Exception:  # noqa: BLE001
             score = {}
-        heure = os.environ.get("HEURE_VIDEO") or A.H_REP
+        heure, poids = os.environ.get("HEURE_VIDEO") or A.H_REP, None
+        if not A.AR:     # FR : le créneau top de CHAQUE jour (plus une seule heure fixe)
+            heure, poids = table_jours("CRENEAUX_PREMIERE_FR", PREMIERE_FR), POIDS_PREMIERE_FR
         jours_pris = premieres_prevues(A)
-        quand, pourquoi = creneau_48h(score, heure, A.deja_programmes(), dt.datetime.now(A.TZ), A.TZ, dates_exclues=jours_pris)
+        quand, pourquoi = creneau_48h(score, heure, A.deja_programmes(), dt.datetime.now(A.TZ), A.TZ, dates_exclues=jours_pris, poids=poids)
         if jours_pris:
             print(f"Jour(s) déjà pris par une autre Première : {', '.join(sorted(d.strftime('%d/%m') for d in jours_pris))}")
         print(f"Créneau : {quand:%d/%m %H:%M} ({A.TZ.key}) — {pourquoi}")

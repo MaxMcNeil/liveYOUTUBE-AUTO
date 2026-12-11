@@ -15,6 +15,7 @@ envoi par créneau, à la suite de ce qui est déjà programmé sur la chaîne. 
 """
 import datetime as dt
 import json
+import re
 import os
 import sys
 import time
@@ -34,6 +35,12 @@ H_SHORT = os.environ.get("HEURE_SHORTS") or ("13:00" if AR else "12:30")
 H_REP = os.environ.get("HEURE_REPORTAGES") or ("20:30" if AR else "18:30")
 # 2e Short du jour, le soir (après la Première de l'heure de pointe) — les Shorts d'un live sortent tous en ~4 jours
 H_SHORT2 = os.environ.get("HEURE_SHORTS_2") or ("22:00" if AR else "21:00")
+# SHORTS Le Journal du NON (heure de Paris) : 1 par jour au créneau top DU JOUR (mobile, public 40 ans +) — midi en semaine
+# (pause déjeuner), 09:30 le week-end (petit-déjeuner). Un Short et une Première peuvent sortir le même jour.
+# Réglable : variable CRENEAUX_SHORTS_FR = 7 heures de lundi à dimanche, ex. « 12:00,12:00,12:00,12:00,12:00,09:30,09:30 ».
+_v = [x.strip() for x in (os.environ.get("CRENEAUX_SHORTS_FR") or "").split(",")]
+SHORTS_FR = _v if len(_v) == 7 and all(re.fullmatch(r"\d{1,2}:\d{2}", x) for x in _v) else \
+    ["12:00", "12:00", "12:00", "12:00", "12:00", "09:30", "09:30"]
 SUM = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout")
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 TOK = None
@@ -170,10 +177,10 @@ def creneaux(jours_pref, heure, n, pris, apres):
 def creneaux_shorts(n, pris, apres, par_jour=2):
     """Shorts d'un live : 1 par jour au créneau de meilleure portée (fr), 2 par jour (ar), week-end compris, dès aujourd'hui si l'heure n'est pas passée (≥ 2 h),
     jamais sur un créneau pris (décalé de 30 min) — tout sort en ~n/2 jours, tant que l'actualité est chaude."""
-    heures = [H_SHORT, H_SHORT2][:max(1, par_jour)]
     out, k = [], 0
     while len(out) < n and k < 60:
         d = (apres + dt.timedelta(days=k)).date()
+        heures = ([SHORTS_FR[d.weekday()]] if not AR else [H_SHORT, H_SHORT2])[:max(1, par_jour)]
         for h in heures:
             hh, mm = (int(x) for x in h.split(":"))
             t = dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=TZ)
