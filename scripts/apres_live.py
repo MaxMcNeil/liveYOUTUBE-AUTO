@@ -285,5 +285,33 @@ def programmer():
            "Vidéos en **privé programmé** : YouTube les publie seul au créneau. Tu peux tout changer dans YouTube Studio.")
 
 
+def poster():
+    """Short 🐑 d'AVANT-LIVE (post Communauté en vidéo) : envoyé en privé programmé, publication DANS L'HEURE qui suit la fin
+    du workflow qui l'a fabriqué (DANS_MIN, 60 par défaut), quelles que soient les autres vidéos programmées."""
+    global TOK
+    TOK = jeton()
+    f = os.path.join("paquet", os.environ["FICHIER"])
+    if not os.path.exists(f):
+        sys.exit(f"::error::{os.environ['FICHIER']} introuvable dans la release")
+    try:
+        tags = json.loads(os.environ.get("TAGS") or "[]")
+    except Exception:
+        tags = []
+    desc = os.environ.get("DESCRIPTION", "")
+    try:   # lien du direct : la page /live de la chaîne mène toujours au direct en cours ou programmé
+        c = api("GET", f"{API_D}/channels", params={"part": "snippet", "mine": "true"}).json()["items"][0]["snippet"]
+        cu = c.get("customUrl") or ""
+        if cu:
+            lien = f"https://www.youtube.com/{cu if cu.startswith('@') else '@' + cu}/live"
+            desc = f"{'▶ البث المباشر' if AR else '▶ Le direct'} : {lien}\n\n{desc}"
+    except Exception:
+        pass
+    quand = dt.datetime.now(TZ) + dt.timedelta(minutes=max(15, int(os.environ.get("DANS_MIN") or 60)))
+    vid = envoyer(f, {"titre": os.environ.get("TITRE") or ("🐑" if AR else "🐑 Ce soir en direct"), "description": desc, "tags_yt": tags}, quand)
+    resume(f"### 🐑 Short d'avant-live programmé : {JOURS[quand.weekday()]} {quand:%d/%m %H:%M} ({'Riyad' if AR else 'Paris'})",
+           f"https://youtu.be/{vid}")
+    print(f"Short programmé : https://youtu.be/{vid} — {quand:%d/%m %H:%M}")
+
+
 if __name__ == "__main__":
-    {"attendre": attendre, "programmer": programmer}[sys.argv[1]]()
+    {"attendre": attendre, "programmer": programmer, "poster": poster}[sys.argv[1]]()

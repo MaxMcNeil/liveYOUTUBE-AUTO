@@ -17,13 +17,13 @@ on:
         options: [fr, ar]
         default: fr
   repository_dispatch:
-    types: [programmer-decoupe]
+    types: [programmer-decoupe, programmer-post]
 
 permissions:
   contents: write
 
 concurrency:
-  group: apres-live-${{ inputs.chaine || github.event.client_payload.chaine }}-${{ github.event_name }}
+  group: apres-live-${{ inputs.chaine || github.event.client_payload.chaine }}-${{ github.event_name }}-${{ github.event.action }}
   cancel-in-progress: false
 
 env:
@@ -69,7 +69,7 @@ jobs:
           python3 scripts/apres_live.py attendre
 
   programmer:
-    if: github.event_name == 'repository_dispatch'
+    if: github.event_name == 'repository_dispatch' && github.event.action == 'programmer-decoupe'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -83,7 +83,7 @@ jobs:
         run: |
           mkdir -p paquet
           gh release download "$TAG" --repo "$DEPOT" --dir paquet --clobber \
-            -p 'publication.json' -p 'programme.json' -p 'short-*.mp4' -p 'reportage-*.mp4' -p 'reportage-*.jpg' || true
+            -p 'publication.json' -p 'programme.json' -p 'short-*.mp4' -p 'reportage-*.mp4' -p 'reportage-*.jpg' -p 'post-moutons.mp4' || true
           [ -s paquet/publication.json ] || { echo "::error::publication.json introuvable dans la release $TAG de $DEPOT"; exit 1; }
           ls -la paquet
       - name: Envoyer sur YouTube en privé programmé
@@ -106,3 +106,30 @@ jobs:
           TAG: ${{ github.event.client_payload.tag }}
           DEPOT: ${{ github.event.client_payload.depot || 'MaxMcNeil/Push-overlay' }}
         run: '[ -f paquet/programme.json ] && gh release upload "$TAG" paquet/programme.json --repo "$DEPOT" --clobber || true'
+
+  # 🐑 Short d'AVANT-LIVE (lancé par la War Room / Faceless à la fin de leur workflow) : publié dans l'heure qui suit
+  post:
+    if: github.event_name == 'repository_dispatch' && github.event.action == 'programmer-post'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q requests
+      - name: Récupérer le Short dans la release
+        env:
+          GH_TOKEN: ${{ secrets.PUBLI_TOKEN }}
+          TAG: ${{ github.event.client_payload.tag }}
+          DEPOT: ${{ github.event.client_payload.depot || 'MaxMcNeil/Push-overlay' }}
+          FICHIER: ${{ github.event.client_payload.fichier }}
+        run: |
+          mkdir -p paquet
+          gh release download "$TAG" --repo "$DEPOT" --dir paquet --clobber -p "$FICHIER"
+          ls -la paquet
+      - name: Envoyer sur YouTube (privé programmé, dans l'heure)
+        env:
+          FICHIER: ${{ github.event.client_payload.fichier }}
+          TITRE: ${{ github.event.client_payload.titre }}
+          DESCRIPTION: ${{ github.event.client_payload.description }}
+          TAGS: ${{ toJSON(github.event.client_payload.tags) }}
+          DANS_MIN: ${{ github.event.client_payload.dans_min || '60' }}
+        run: python3 scripts/apres_live.py poster
