@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: write
+  issues: write      # alerte « quota YouTube épuisé » sur le téléphone
 
 concurrency:
   group: apres-live-${{ inputs.chaine || github.event.client_payload.chaine }}-${{ github.event_name }}-${{ github.event.action }}
@@ -87,6 +88,10 @@ jobs:
           [ -s paquet/publication.json ] || { echo "::error::publication.json introuvable dans la release $TAG de $DEPOT"; exit 1; }
           ls -la paquet
       - name: Envoyer sur YouTube en privé programmé
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG_PAQUET: ${{ github.event.client_payload.tag }}
+          DEPOT_PAQUET: ${{ github.event.client_payload.depot || 'MaxMcNeil/Push-overlay' }}
         run: |
           export FIN_AVANT=$(( $(date +%s) + 100*60 ))
           python3 scripts/apres_live.py programmer

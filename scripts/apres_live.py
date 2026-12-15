@@ -213,6 +213,23 @@ def envoyer(fichier, meta, quand):
     raise RuntimeError(f"envoi échoué (HTTP {r.status_code} : {r.text[:300]})")
 
 
+def alerte_quota():
+    """Quota YouTube épuisé : notification sur le téléphone (issue GitHub) avec la ligne Termux pour finir demain matin."""
+    tag = os.environ.get("TAG_PAQUET", ""); depot = os.environ.get("DEPOT_PAQUET", "MaxMcNeil/Push-overlay")
+    ligne = (f"gh api repos/{os.environ.get('GITHUB_REPOSITORY', 'MaxMcNeil/liveYOUTUBE-AUTO')}/dispatches -f event_type=programmer-decoupe "
+             f"-f 'client_payload[tag]={tag}' -f 'client_payload[chaine]={CH}' -f 'client_payload[depot]={depot}'")
+    corps = ("Le quota YouTube du jour est épuisé (environ 6 envois par jour) : les vidéos restantes ne sont pas encore programmées.\n\n"
+             "Le quota revient chaque jour vers **9 h (Paris)**. Colle alors cette ligne dans **Termux** : rien ne sera envoyé deux fois.\n\n"
+             f"```\n{ligne}\n```\n\n@MaxMcNeil")
+    resume("### ⚠ Quota YouTube épuisé", "Relance demain après 9 h (Paris) :", "```", ligne, "```")
+    try:
+        requests.post(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues",
+                      headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json"},
+                      json={"title": f"⚠ Quota YouTube épuisé ({CH}) : finir la programmation demain", "body": corps}, timeout=30)
+    except Exception as e:
+        print(f"(alerte non envoyée : {e})")
+
+
 def programmer():
     global TOK
     TOK = jeton()
@@ -237,6 +254,7 @@ def programmer():
         print(f"Reportage → {t:%d/%m %H:%M} (pic d'audience, 48 h maximum)")
     cs = creneaux_shorts(len(shorts), pris | set(cr), maintenant, int(os.environ.get("SHORTS_PAR_JOUR") or ("2" if AR else "1")))
     lignes = []
+    quota_epuise = False
     plan = list(zip(reps, cr)) + list(zip(shorts, cs))
     for x, quand in plan:
         f = f"paquet/{x['fichier']}"
@@ -258,6 +276,9 @@ def programmer():
         except Exception as e:
             print(f"::error::{x['fichier']} : {e}")
             lignes.append(f"| ❌ | {x['titre']} | — | {str(e)[:80]} |")
+            if "quota" in str(e).lower():   # quota YouTube du jour épuisé (≈ 6 envois / jour) : inutile d'insister
+                quota_epuise = True
+                break
             continue
         url = f"https://youtu.be/{vid}"
         fait[x["fichier"]] = {"id": vid, "url": url, "quand": quand.isoformat()}
@@ -270,6 +291,8 @@ def programmer():
         p = quand.astimezone(PARIS)
         lignes.append(f"| {'📼' if x['type'] == 'reportage' else '🎬'} | {x['titre']} | {JOURS[p.weekday()]} {p:%d/%m %H:%M} (Paris) | {url} {note} |")
         print(f"✓ {x['titre']} → {p:%d/%m %H:%M} Paris — {url}")
+    if quota_epuise:
+        alerte_quota()
     # qui a fabriqué quoi (tableau de bord : coût de chaque vidéo / Short vs ce qu'elle a rapporté)
     try:
         rid = (P.get("replay") or "").rstrip("/").split("/")[-1].split("=")[-1]
