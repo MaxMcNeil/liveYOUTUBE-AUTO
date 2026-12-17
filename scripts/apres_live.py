@@ -401,6 +401,24 @@ def poster():
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "remplacer":              # 🔁 même créneau, même fiche ; l'ancienne supprimée après l'envoi réussi
+        TOK = jeton()
+        old = os.environ["ANCIEN"].strip()
+        it = (api("GET", f"{API_D}/videos", params={"part": "snippet,status", "id": old}).json().get("items") or [None])[0]
+        if not it:
+            sys.exit(f"::error::Vidéo {old} introuvable sur la chaîne {CH}.")
+        sn, st = it["snippet"], it["status"]
+        pa = st.get("publishAt")
+        quand = dt.datetime.fromisoformat(pa.replace("Z", "+00:00")) if pa else dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=30)
+        if quand < dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=20):
+            quand = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=20)
+        new = envoyer(os.environ["FICHIER"], {"titre": sn["title"], "description": sn.get("description", ""),
+                                              "tags_yt": sn.get("tags", [])}, quand)
+        r = api("DELETE", f"{API_D}/videos", params={"id": old})
+        resume("### 🔁 Vidéo remplacée", f"Nouvelle : https://youtu.be/{new} — même créneau ({quand.astimezone(TZ):%d/%m %H:%M} Paris)",
+               f"Ancienne {old} : {'supprimée' if r.status_code == 204 else f'NON supprimée (HTTP {r.status_code}) — supprime-la dans YouTube Studio'}")
+        print(f"Nouvelle : https://youtu.be/{new} ; ancienne {old} supprimée : {r.status_code == 204}")
+        sys.exit(0)
     if sys.argv[1] == "regler":                 # directs programmés : python3 scripts/apres_live.py regler <id>
         TOK = jeton()
         regler(sys.argv[2] if len(sys.argv) > 2 else "")
