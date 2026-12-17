@@ -4,7 +4,7 @@ name: Publication automatique — direct vertical immédiat + Première horizont
 # est publiée (ou toi : Run workflow). Il prend le DERNIER résultat (aucun nom à retenir) et la chaîne de sa LANGUE
 # (fr → Le Journal du NON, ar → Gulf Think-Tank ; une autre langue n'est jamais envoyée sur ces chaînes).
 #
-#   🔴 VERSION VERTICALE → DIRECT IMMÉDIAT (Prerecorded_Live_Now « maintenant », public) : miniature « direct » 16:9,
+#   🔴 VERSION VERTICALE → DIRECT au meilleur créneau des 48 h, appris du tableau de bord (heures de tes meilleurs directs × meilleurs jours) ; tout de suite si on y est : miniature « direct » 16:9,
 #      titre, description, mots-clés, catégorie, langue posés par le direct. Sécurités : si un direct tourne déjà sur la
 #      chaîne (ton direct OBS par exemple), il attend qu'il finisse (jusqu'à 5 h) au lieu de lui couper la clé ; jamais deux
 #      fois la même vidéo (même titre lancé dans les 24 h = rien).
@@ -60,13 +60,21 @@ jobs:
           GH_TOKEN: ${{ secrets.PUBLI_TOKEN || github.token }}
           SANS_VIDEO: "1"
         run: python3 scripts/video_programmee.py preparer
-      - name: 🔴 Lancer le direct vertical maintenant (après tout direct déjà en cours, sans doublon)
+      - name: Ce qui marche sur ta chaîne (heures et jours de tes meilleurs directs)
+        if: env.VERTICALE == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "tableau-de-bord-$CHAINE" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord pour « $CHAINE » : créneau par défaut."
+      - name: 🔴 Lancer le direct vertical au meilleur créneau (tout de suite si c'en est un ; après tout direct en cours, sans doublon)
         if: env.VERTICALE == '1'
         env:
           GH_TOKEN: ${{ github.token }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ env.CHAINE == 'ar' && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
+          DIRECT_IMMEDIAT: ${{ vars.DIRECT_IMMEDIAT }}
+          CRENEAUX_DIRECT_FR: ${{ vars.CRENEAUX_DIRECT_FR }}
         run: python3 scripts/video_programmee.py direct
 
   premiere:
