@@ -270,6 +270,17 @@ def programmer():
                      and fait[r["fichier"]]["quand"] <= quand.isoformat()), None) or P.get("replay")
         if x["type"] == "short" and lien:
             desc = desc.replace("{LIEN}", lien)
+        if "{LIEN}" in desc and not P.get("replay"):
+            # pas de replay (Shorts de la chaîne fond vert → Montage) : lien vers la chaîne, jamais une ligne vide
+            global _LIEN_CH
+            if "_LIEN_CH" not in globals():
+                try:
+                    c = api("GET", f"{API_D}/channels", params={"part": "snippet", "mine": "true"}).json()["items"][0]["snippet"]
+                    cu = c.get("customUrl") or ""
+                    _LIEN_CH = f"https://www.youtube.com/{cu if cu.startswith('@') else '@' + cu}/videos" if cu else ""
+                except Exception:  # noqa: BLE001
+                    _LIEN_CH = ""
+            desc = desc.replace("{LIEN}", _LIEN_CH) if _LIEN_CH else re.sub(r"(?m)^▶[^\n]*\{LIEN\}[^\n]*\n?", "", desc)
         desc = desc.replace("{LIEN}", P.get("replay") or "").strip()
         try:
             vid = envoyer(f, {**x, "description": desc}, quand)
