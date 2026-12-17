@@ -4,7 +4,7 @@ name: Publication automatique — direct vertical immédiat + Première horizont
 # est publiée (ou toi : Run workflow). Il prend le DERNIER résultat (aucun nom à retenir) et la chaîne de sa LANGUE
 # (fr → Le Journal du NON, ar → Gulf Think-Tank ; une autre langue n'est jamais envoyée sur ces chaînes).
 #
-#   🔴 VERSION VERTICALE → DIRECT IMMÉDIAT (Prerecorded_Live_Now « maintenant », public) : miniature « direct » 16:9,
+#   🔴 VERSION VERTICALE → DIRECT au créneau top de la chaîne (FR : créneau du jour, tout de suite si on y est ; AR : 9 h Golfe) : miniature « direct » 16:9,
 #      titre, description, mots-clés, catégorie, langue posés par le direct. Sécurités : si un direct tourne déjà sur la
 #      chaîne (ton direct OBS par exemple), il attend qu'il finisse (jusqu'à 5 h) au lieu de lui couper la clé ; jamais deux
 #      fois la même vidéo (même titre lancé dans les 24 h = rien).

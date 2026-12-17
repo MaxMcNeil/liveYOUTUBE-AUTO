@@ -390,6 +390,25 @@ def direct():
     fen = (os.environ.get("DIRECT_FENETRE_AR") or "7-12 9") if ar else (os.environ.get("DIRECT_FENETRE_FR") or "")
     quand, info = "maintenant", "tout de suite"
     m = re.match(r"\s*(\d{1,2})\s*-\s*(\d{1,2})\s+(\d{1,2})(?::(\d{2}))?\s*$", fen)
+    if not ar and os.environ.get("DIRECT_FR_IMMEDIAT") != "oui" and not m:
+        # FR : le créneau top de CHAQUE jour (variable CRENEAUX_DIRECT_FR « lun,…,dim », sinon ceux des Premières FR).
+        # Tout de suite si on est dans la fenêtre du jour (30 min avant → 2 h après) ; sinon au prochain créneau,
+        # jamais un jour où une Première est déjà programmée (elles se voleraient le public).
+        tz = A.PARIS
+        now = dt.datetime.now(tz)
+        table = table_jours("CRENEAUX_DIRECT_FR", PREMIERE_FR)
+        def slot(d):
+            h, mi = map(int, table[d.weekday()].split(":"))
+            return d.replace(hour=h, minute=mi, second=0, microsecond=0)
+        s0 = slot(now)
+        if not (s0 - dt.timedelta(minutes=30) <= now <= s0 + dt.timedelta(hours=2)):
+            pris = {d.date() if hasattr(d, "date") else d for d in premieres_prevues(A)}
+            for k in range(4):
+                c = slot(now + dt.timedelta(days=k))
+                if c > now + dt.timedelta(minutes=30) and (c.date() not in pris or k == 3):
+                    quand = c.strftime("%Y-%m-%d %H:%M")
+                    info = f"programmé {JOURS_FR[c.weekday()]} {c:%d/%m à %H:%M} (heure de Paris) — créneau top du jour"
+                    break
     if m:
         from zoneinfo import ZoneInfo
         tz = ZoneInfo("Asia/Riyadh" if ar else "Europe/Paris")
