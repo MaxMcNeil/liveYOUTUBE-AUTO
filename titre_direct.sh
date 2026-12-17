@@ -17,6 +17,10 @@ else
   export GOOGLE_REFRESH_TOKEN="${TOKEN_FR:-}" YOUTUBE_STREAM_ID="${STREAM_ID_FR:-}" YOUTUBE_STREAM_KEY="${KEY_FR:-}" FALLBACK_TITLE="Le Journal du NON — en direct"
 fi
 # Autorisation Google refusée / expirée / changée : le direct PART QUAND MÊME (clé de flux), avec le titre réglé dans Studio
+export BROADCAST_ID_FILE="${BROADCAST_ID_FILE:-/tmp/broadcast_id_reglages}"
 if ! METADATA_FILE="$META" node create_broadcast_custom.js; then
   echo "::warning::Titre et description NON posés (autorisation Google refusée ou expirée — refais « Autorisation Google (une seule fois) » pour cette chaîne). Le direct part quand même, avec le titre réglé dans YouTube Studio."
+elif [ -s "$BROADCAST_ID_FILE" ]; then
+  # promotion payante = non, IA = non, chaîne FR : playlist (jamais bloquant)
+  CHAINE="$CHAINE" python3 scripts/apres_live.py regler "$(cat "$BROADCAST_ID_FILE")" || true
 fi
