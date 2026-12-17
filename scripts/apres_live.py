@@ -208,9 +208,62 @@ def envoyer(fichier, meta, quand):
             f.seek(0)
             r = requests.put(url, data=f, headers={"Authorization": f"Bearer {TOK}", "Content-Type": "video/mp4"}, timeout=3600)
             if r.status_code in (200, 201):
-                return r.json()["id"]
+                vid = r.json()["id"]
+                regler(vid)
+                return vid
             time.sleep(15 * (essai + 1))
     raise RuntimeError(f"envoi échoué (HTTP {r.status_code} : {r.text[:300]})")
+
+
+# Réglages posés sur TOUTE vidéo publiée automatiquement (Shorts, Premières, posts 🐑, directs programmés) :
+#  • promotion payante : non   • contenu modifié / généré par IA : non   • chaîne FR : ajoutée à la playlist ci-dessous
+PLAYLIST_FR = os.environ.get("PLAYLIST_FR") or "FRANCE : LE POUVOIR TREMBLE !"
+_PL = {}
+
+
+def _playlist_id():
+    """Playlist FR retrouvée par son nom (pas d'identifiant à retenir ; émoji et casse ignorés)."""
+    if "id" in _PL:
+        return _PL["id"]
+    cle = lambda t: re.sub(r"[^\w]+", " ", (t or "").lower()).strip()
+    voulu, tok, _PL["id"] = cle(PLAYLIST_FR), None, ""
+    for _ in range(10):
+        j = api("GET", f"{API_D}/playlists", params={"part": "snippet", "mine": "true", "maxResults": 50,
+                                                      **({"pageToken": tok} if tok else {})}).json()
+        for it in j.get("items", []):
+            if cle(it["snippet"]["title"]) == voulu:
+                _PL["id"] = it["id"]
+                return _PL["id"]
+        tok = j.get("nextPageToken")
+        if not tok:
+            break
+    print(f"::warning::Playlist « {PLAYLIST_FR} » introuvable sur la chaîne : vidéo publiée sans playlist.")
+    return ""
+
+
+def regler(vid):
+    """Promotion payante = non, IA = non ; chaîne FR : dans la playlist. Jamais bloquant (avertissement seulement)."""
+    if not vid:
+        return
+    try:
+        r = api("PUT", f"{API_D}/videos", params={"part": "paidProductPlacementDetails"},
+                json={"id": vid, "paidProductPlacementDetails": {"hasPaidProductPlacement": False}})
+        if r.status_code != 200:
+            print(f"::warning::{vid} : « promotion payante = non » non posé (HTTP {r.status_code})")
+        st = (api("GET", f"{API_D}/videos", params={"part": "status", "id": vid}).json().get("items") or [{}])[0].get("status")
+        if st and st.get("containsSyntheticMedia") is not False:
+            st = {k: v for k, v in st.items() if k in ("privacyStatus", "publishAt", "license", "embeddable", "publicStatsViewable",
+                                                       "selfDeclaredMadeForKids")}
+            st["containsSyntheticMedia"] = False
+            api("PUT", f"{API_D}/videos", params={"part": "status"}, json={"id": vid, "status": st})
+        if CH == "fr" and (pl := _playlist_id()):
+            deja = api("GET", f"{API_D}/playlistItems", params={"part": "id", "playlistId": pl, "videoId": vid}).json().get("items")
+            if not deja:
+                r = api("POST", f"{API_D}/playlistItems", params={"part": "snippet"},
+                        json={"snippet": {"playlistId": pl, "resourceId": {"kind": "youtube#video", "videoId": vid}}})
+                print(f"  + playlist « {PLAYLIST_FR} »" if r.status_code == 200 else f"::warning::{vid} : ajout à la playlist refusé (HTTP {r.status_code})")
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::{vid} : réglages (playlist / promotion / IA) non posés ({e})")
 
 
 def alerte_quota():
@@ -348,4 +401,8 @@ def poster():
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "regler":                 # directs programmés : python3 scripts/apres_live.py regler <id>
+        TOK = jeton()
+        regler(sys.argv[2] if len(sys.argv) > 2 else "")
+        sys.exit(0)
     {"attendre": attendre, "programmer": programmer, "poster": poster}[sys.argv[1]]()
