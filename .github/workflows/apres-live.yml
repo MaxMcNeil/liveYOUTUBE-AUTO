@@ -161,5 +161,6 @@ jobs:
           FICHIER_URL: ${{ inputs.fichier }}
         run: |
           pip install -q requests 2>/dev/null || true
-          curl -fsSL --retry 3 -o /tmp/corrige.mp4 "$FICHIER_URL"
+          # lien d'un fichier (release…) ou chemin dans le dépôt (dossier corrections/ de la branche lancée)
+          if [ -f "$FICHIER_URL" ]; then cp "$FICHIER_URL" /tmp/corrige.mp4; else curl -fsSL --retry 3 -o /tmp/corrige.mp4 "$FICHIER_URL"; fi
           FICHIER=/tmp/corrige.mp4 python3 scripts/apres_live.py remplacer
