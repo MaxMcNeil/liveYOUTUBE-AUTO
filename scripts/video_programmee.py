@@ -343,6 +343,93 @@ def envoyer():
     print(f"✓ {f['titre']} → {p:%d/%m %H:%M} Paris — https://youtu.be/{vid} ({note})")
 
 
+
+def creneau_direct(A, ar, maintenant=None, lives=None, jours=None, pris=None):
+    """CRÉNEAU DU DIRECT VERTICAL, appris de la chaîne (pas d'heure fixe) :
+    - HEURE : tes directs passés (tableau de bord : minutes regardées par direct) regroupés par heure de départ
+      (heure de Paris pour la FR, du Golfe pour l'arabe), lissés avec les heures voisines ; une heure jamais essayée
+      compte un peu moins qu'une heure qui a fait ses preuves.
+    - JOUR : minutes regardées en moyenne ce jour-là de la semaine (tableau de bord).
+    - FRAÎCHEUR : chaque heure d'attente coûte 1,2 % (l'actu vieillit) — on n'attend que si le gain vaut le coup.
+    - Jamais le jour d'une Première déjà programmée ; tout de suite si l'heure actuelle vaut au moins 90 % du meilleur
+      créneau des 48 h. Pas assez de directs dans le tableau (moins de 4) → créneaux par défaut (FR : créneau du jour,
+      arabe : 9 h Golfe). DIRECT_IMMEDIAT=oui → toujours tout de suite."""
+    from zoneinfo import ZoneInfo
+    if os.environ.get("DIRECT_IMMEDIAT") == "oui":
+        return "maintenant", "tout de suite (DIRECT_IMMEDIAT)"
+    tz = ZoneInfo("Asia/Riyadh" if ar else "Europe/Paris")
+    now = maintenant or dt.datetime.now(tz)
+    d = {}
+    if lives is None or jours is None:
+        try:
+            d = json.load(open("tableau.json", encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            d = {}
+    jours = jours if jours is not None else {int(k): v for k, v in (d.get("jours") or {}).items()}
+    if lives is None:      # [(heure de départ, minutes regardées)] des directs du tableau de bord
+        lives = []
+        vs = [v for v in d.get("videos", []) if v.get("live") and v.get("video")][:50]
+        try:
+            if vs:
+                r = A.api("GET", f"{A.API_D}/videos", params={"part": "liveStreamingDetails", "id": ",".join(v["video"] for v in vs)}).json()
+                dep = {x["id"]: (x.get("liveStreamingDetails") or {}).get("actualStartTime") for x in r.get("items", [])}
+                for v in vs:
+                    if dep.get(v["video"]):
+                        lives.append((dt.datetime.fromisoformat(dep[v["video"]].replace("Z", "+00:00")).astimezone(tz),
+                                      float(v.get("estimatedMinutesWatched") or 0)))
+        except Exception as e:  # noqa: BLE001
+            print(f"::warning::heures des directs passés non lues ({e})")
+    pris = pris if pris is not None else {x if isinstance(x, dt.date) and not isinstance(x, dt.datetime) else x.date()
+                                          for x in premieres_prevues(A)}
+    if len(lives) < 4:     # pas assez d'historique : créneaux par défaut
+        if ar:
+            h = [9] * 7
+        else:
+            h = [int(x.split(":")[0]) for x in table_jours("CRENEAUX_DIRECT_FR", PREMIERE_FR).values()]
+        score_h = lambda wd, hh: 1.0 if hh == h[wd] else (0.95 if abs(hh - h[wd]) <= 1 else 0.3)
+        source = "créneau par défaut (pas encore assez de directs dans le tableau de bord)"
+    else:
+        import statistics
+        moy = statistics.median(m for _, m in lives) or 1.0
+        par_h = {}
+        for t, m in lives:
+            par_h.setdefault(t.hour, []).append(m / moy)
+        def brut(hh):
+            # lissage : l'heure elle-même (poids 1) + voisines (poids 0,5) ; a priori 0,8 (heure peu essayée)
+            num, den = 0.8 * 1.5, 1.5
+            for dh, w in ((0, 1.0), (-1, 0.5), (1, 0.5)):
+                for x in par_h.get((hh + dh) % 24, []):
+                    num += w * min(x, 4.0)
+                    den += w
+            return num / den
+        table = {hh: brut(hh) for hh in range(24)}
+        score_h = lambda wd, hh: table[hh]
+        source = f"appris de tes {len(lives)} derniers directs"
+    mj = (sum(jours.values()) / len(jours)) if jours else 0
+    score_j = lambda wd: (0.8 + 0.2 * min(jours.get(wd, mj) / mj, 2.5)) if mj else 1.0   # le jour compte moins que l'heure (bruité par les vidéos virales)
+    heures = range(7, 24)  # jamais en pleine nuit (heure de la chaîne)
+    cands = []
+    for k in range(3):
+        jour = (now + dt.timedelta(days=k)).date()
+        if jour in pris:
+            continue
+        for hh in heures:
+            c = dt.datetime.combine(jour, dt.time(hh), tzinfo=tz)
+            if c < now - dt.timedelta(minutes=59) or c > now + dt.timedelta(hours=48):
+                continue
+            attente = max(0.0, (c - now).total_seconds() / 3600)
+            # FRAÎCHEUR : une actu attendue perd de sa valeur (-1,2 % par heure d'attente)
+            cands.append((score_h(c.weekday(), hh) * score_j(c.weekday()) * max(0.4, 1 - 0.012 * attente), c))
+    if not cands:
+        return "maintenant", "tout de suite (aucun créneau libre dans les 48 h)"
+    best, cbest = max(cands, key=lambda x: (x[0], -x[1].timestamp()))
+    ici = (score_h(now.weekday(), now.hour) * score_j(now.weekday())) if 7 <= now.hour < 24 and now.date() not in pris else 0
+    zone = "heure du Golfe" if ar else "heure de Paris"
+    if ici >= 0.9 * best or cbest <= now + dt.timedelta(minutes=30):
+        return "maintenant", f"tout de suite — c'est un bon créneau ({source})"
+    q = cbest.strftime("%Y-%m-%d %H:%M") + (" riyadh" if ar else "")
+    return q, f"programmé {JOURS_FR[cbest.weekday()]} {cbest:%d/%m à %H:%M} ({zone}) — meilleur créneau des 48 h, {source}"
+
 def direct():
     """DIRECT IMMÉDIAT de la version verticale : attend qu'aucun direct ne tourne sur la chaîne (jusqu'à 5 h), refuse un doublon
     (même titre lancé dans les 24 h), puis lance Prerecorded_Live_Now « maintenant » sur la bonne chaîne et la bonne source."""
@@ -383,43 +470,8 @@ def direct():
     src = os.environ.get("SOURCE", "")
     source = "dernier résultat Faceless live arabic (Push-overlay)" if "aceless" in src else "dernier résultat Montage LV final (version verticale)"
     chaine = "ar — Gulf think-tank" if f["langue"] == "ar" else "fr — Le Journal du NON"
-    # CRÉNEAU DU DIRECT : dans la fenêtre d'audience de la chaîne → tout de suite ; sinon programmé au prochain créneau
-    # (Gulf think-tank : le matin, heure du Golfe ; réglable : variable DIRECT_FENETRE_AR / DIRECT_FENETRE_FR « 7-12 9 »
-    # = fenêtre 7 h–12 h, programmé à 9 h ; FR sans variable : tout de suite, comme avant)
     ar = f["langue"] == "ar"
-    fen = (os.environ.get("DIRECT_FENETRE_AR") or "7-12 9") if ar else (os.environ.get("DIRECT_FENETRE_FR") or "")
-    quand, info = "maintenant", "tout de suite"
-    m = re.match(r"\s*(\d{1,2})\s*-\s*(\d{1,2})\s+(\d{1,2})(?::(\d{2}))?\s*$", fen)
-    if not ar and os.environ.get("DIRECT_FR_IMMEDIAT") != "oui" and not m:
-        # FR : le créneau top de CHAQUE jour (variable CRENEAUX_DIRECT_FR « lun,…,dim », sinon ceux des Premières FR).
-        # Tout de suite si on est dans la fenêtre du jour (30 min avant → 2 h après) ; sinon au prochain créneau,
-        # jamais un jour où une Première est déjà programmée (elles se voleraient le public).
-        tz = A.PARIS
-        now = dt.datetime.now(tz)
-        table = table_jours("CRENEAUX_DIRECT_FR", PREMIERE_FR)
-        def slot(d):
-            h, mi = map(int, table[d.weekday()].split(":"))
-            return d.replace(hour=h, minute=mi, second=0, microsecond=0)
-        s0 = slot(now)
-        if not (s0 - dt.timedelta(minutes=30) <= now <= s0 + dt.timedelta(hours=2)):
-            pris = {d.date() if hasattr(d, "date") else d for d in premieres_prevues(A)}
-            for k in range(4):
-                c = slot(now + dt.timedelta(days=k))
-                if c > now + dt.timedelta(minutes=30) and (c.date() not in pris or k == 3):
-                    quand = c.strftime("%Y-%m-%d %H:%M")
-                    info = f"programmé {JOURS_FR[c.weekday()]} {c:%d/%m à %H:%M} (heure de Paris) — créneau top du jour"
-                    break
-    if m:
-        from zoneinfo import ZoneInfo
-        tz = ZoneInfo("Asia/Riyadh" if ar else "Europe/Paris")
-        now = dt.datetime.now(tz)
-        h0, h1, hh, mm = int(m[1]), int(m[2]), int(m[3]), int(m[4] or 0)
-        if not (h0 <= now.hour < h1):
-            cible = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-            if cible <= now + dt.timedelta(minutes=30):
-                cible += dt.timedelta(days=1)
-            quand = cible.strftime("%Y-%m-%d %H:%M") + (" riyadh" if ar else "")
-            info = f"programmé {cible:%d/%m à %H:%M} ({'heure du Golfe' if ar else 'heure de Paris'}) — meilleur créneau de la chaîne"
+    quand, info = creneau_direct(A, ar)
     r = subprocess.run(["gh", "workflow", "run", "prerecorded-live-now.yml", "--repo", os.environ.get("GITHUB_REPOSITORY", f"{OWNER}/liveYOUTUBE-AUTO"),
                         "-f", f"source={source}", "-f", f"chaine={chaine}", "-f", "visibilite=public", "-f", f"quand={quand}"],
                        capture_output=True, text=True)
