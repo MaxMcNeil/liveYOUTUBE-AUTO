@@ -383,12 +383,30 @@ def direct():
     src = os.environ.get("SOURCE", "")
     source = "dernier résultat Faceless live arabic (Push-overlay)" if "aceless" in src else "dernier résultat Montage LV final (version verticale)"
     chaine = "ar — Gulf think-tank" if f["langue"] == "ar" else "fr — Le Journal du NON"
+    # CRÉNEAU DU DIRECT : dans la fenêtre d'audience de la chaîne → tout de suite ; sinon programmé au prochain créneau
+    # (Gulf think-tank : le matin, heure du Golfe ; réglable : variable DIRECT_FENETRE_AR / DIRECT_FENETRE_FR « 7-12 9 »
+    # = fenêtre 7 h–12 h, programmé à 9 h ; FR sans variable : tout de suite, comme avant)
+    ar = f["langue"] == "ar"
+    fen = (os.environ.get("DIRECT_FENETRE_AR") or "7-12 9") if ar else (os.environ.get("DIRECT_FENETRE_FR") or "")
+    quand, info = "maintenant", "tout de suite"
+    m = re.match(r"\s*(\d{1,2})\s*-\s*(\d{1,2})\s+(\d{1,2})(?::(\d{2}))?\s*$", fen)
+    if m:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("Asia/Riyadh" if ar else "Europe/Paris")
+        now = dt.datetime.now(tz)
+        h0, h1, hh, mm = int(m[1]), int(m[2]), int(m[3]), int(m[4] or 0)
+        if not (h0 <= now.hour < h1):
+            cible = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            if cible <= now + dt.timedelta(minutes=30):
+                cible += dt.timedelta(days=1)
+            quand = cible.strftime("%Y-%m-%d %H:%M") + (" riyadh" if ar else "")
+            info = f"programmé {cible:%d/%m à %H:%M} ({'heure du Golfe' if ar else 'heure de Paris'}) — meilleur créneau de la chaîne"
     r = subprocess.run(["gh", "workflow", "run", "prerecorded-live-now.yml", "--repo", os.environ.get("GITHUB_REPOSITORY", f"{OWNER}/liveYOUTUBE-AUTO"),
-                        "-f", f"source={source}", "-f", f"chaine={chaine}", "-f", "visibilite=public", "-f", "quand=maintenant"],
+                        "-f", f"source={source}", "-f", f"chaine={chaine}", "-f", "visibilite=public", "-f", f"quand={quand}"],
                        capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"::error::Lancement du direct refusé par GitHub : {(r.stderr or r.stdout).strip()[-300:]}")
-    resume(f"### 🔴 Direct vertical lancé MAINTENANT sur « {chaine[5:]} »", "", f"- **{f['titre']}**", f"- source : {f['origine']}",
+    resume(f"### 🔴 Direct vertical {info} sur « {chaine[5:]} »", "", f"- **{f['titre']}**", f"- source : {f['origine']}",
            "- miniature « direct », fiche, catégorie et langue posées par le direct (Prerecorded_Live_Now).")
     print(f"✓ Direct lancé : {f['titre']} → {chaine}")
 
