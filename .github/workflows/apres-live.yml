@@ -16,6 +16,14 @@ on:
         type: choice
         options: [fr, ar]
         default: fr
+      remplacer:
+        description: "🔁 Remplacer une vidéo DÉJÀ programmée (son identifiant YouTube) par une version corrigée — vide = après le live normal"
+        required: false
+        default: ""
+      fichier:
+        description: "🔁 Lien de la version corrigée (fichier d'une release) — seulement avec « remplacer »"
+        required: false
+        default: ""
   repository_dispatch:
     types: [programmer-decoupe, programmer-post]
 
@@ -40,7 +48,7 @@ env:
 jobs:
   # après TON direct arabe (l'appli Prompteur lance ce workflow) : les 3 prochains sujets Golfe à lire se préparent tout de suite
   sujets-golfe:
-    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.chaine, 'ar')
+    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.chaine, 'ar') && inputs.remplacer == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -53,7 +61,7 @@ jobs:
             && echo "### 📝 3 sujets Golfe en préparation (Push-overlay, release « sujets-golfe »)" >> "$GITHUB_STEP_SUMMARY"
 
   attendre:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.remplacer == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -138,3 +146,20 @@ jobs:
           TAGS: ${{ toJSON(github.event.client_payload.tags) }}
           DANS_MIN: ${{ github.event.client_payload.dans_min || '60' }}
         run: python3 scripts/apres_live.py poster
+
+  # 🔁 une vidéo programmée à corriger : la version corrigée part au MÊME créneau avec le même titre, la même description
+  # et les mêmes mots-clés ; l'ancienne n'est supprimée qu'APRÈS l'envoi réussi de la nouvelle.
+  remplacer:
+    if: github.event_name == 'workflow_dispatch' && inputs.remplacer != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Remplacer la vidéo programmée
+        env:
+          ANCIEN: ${{ inputs.remplacer }}
+          FICHIER_URL: ${{ inputs.fichier }}
+        run: |
+          pip install -q requests 2>/dev/null || true
+          curl -fsSL --retry 3 -o /tmp/corrige.mp4 "$FICHIER_URL"
+          FICHIER=/tmp/corrige.mp4 python3 scripts/apres_live.py remplacer
