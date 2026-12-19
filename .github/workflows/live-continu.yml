@@ -1,0 +1,108 @@
+name: 🔴 Le NON en continu (direct automatique)
+
+# Une émission d'info qui tourne SEULE en direct sur Le Journal du NON pendant que tu vis ta vie :
+# alerte choc → ce qu'ils ne disent pas → chiffre qui fâche → question au public → le fil → prochain direct.
+# Actualité relue toutes les 12 min, sources affichées, aucun chiffre inventé, aucune photo de personne,
+# musique et sons créés par la page (aucun droit d'auteur).
+#
+# LANCER (Termux) :
+#   gh workflow run live-continu.yml -R MaxMcNeil/liveYOUTUBE-AUTO -f format="horizontal 16:9" -f visibilite="non répertorié (test)" -f heures=6
+# ARRÊTER (Termux) :
+#   gh run cancel $(gh run list -R MaxMcNeil/liveYOUTUBE-AUTO -w live-continu.yml -s in_progress --json databaseId -q '.[0].databaseId') -R MaxMcNeil/liveYOUTUBE-AUTO
+#
+# ⚠ Même clé de flux que tes vrais directs : il refuse de démarrer si tu es déjà en direct, et s'arrête tout seul
+#   10 min avant un direct programmé. Si tu pars en direct avec OBS sans l'avoir programmé : ARRÊTE-LE d'abord.
+on:
+  workflow_dispatch:
+    inputs:
+      format:
+        description: "Format de l'image : horizontal (meilleur pour les heures de visionnage) ou vertical (plus de découverte)"
+        type: choice
+        options: ["horizontal 16:9", "vertical 9:16"]
+        default: "horizontal 16:9"
+      visibilite:
+        description: "Visibilité du direct : non répertorié = test (seuls ceux qui ont le lien le voient)"
+        type: choice
+        options: ["non répertorié (test)", "public"]
+        default: "non répertorié (test)"
+      heures:
+        description: "Durée maximale (il s'arrête tout seul ; 6 h = maximum gratuit de GitHub)"
+        type: choice
+        options: ["1", "2", "3", "4", "5", "6"]
+        default: "6"
+
+concurrency:
+  group: non-en-continu
+  cancel-in-progress: false
+
+jobs:
+  direct:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    env:
+      FORMAT: ${{ startsWith(inputs.format, 'vertical') && 'v' || 'h' }}
+      PRIVACY: ${{ inputs.visibilite == 'public' && 'public' || 'unlisted' }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Pas de conflit avec un vrai direct en cours
+        run: python3 continu/garde.py avant
+
+      - name: Outils (navigateur, écran virtuel, son, polices)
+        run: |
+          npm install
+          npx playwright install chromium
+          { timeout 180 sudo apt-get update || true; }
+          timeout 600 sudo apt-get install -y xvfb ffmpeg pulseaudio pulseaudio-utils x11-utils fonts-noto-core
+
+      - name: Première édition de l'actualité (et titre du direct)
+        run: |
+          [ -n "$GEMINI_API_KEY$GROQ_API_KEY" ] || echo "::warning::Aucune clé IA (GEMINI_API_KEY / GROQ_API_KEY) dans ce dépôt : version sobre (titres et résumés des dépêches, sans « ce qu'ils ne disent pas »)."
+          python3 continu/fabrique.py --fiche Prerecorded_lives/input_METADATA_continu.txt
+          test -s continu/data.json || { echo "::error::Aucune actualité récupérée : direct annulé."; exit 1; }
+
+      - name: Miniature 16:9 (l'alerte du moment, sans visage)
+        continue-on-error: true
+        run: |
+          cd continu && (python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) && sleep 1
+          node -e "
+          const { chromium } = require('playwright');
+          (async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
+            await p.goto('http://127.0.0.1:8765/page.html?f=h&rapide=0.1'); await p.waitForTimeout(12000);
+            await p.screenshot({ path: '../Prerecorded_lives/input_METADATA_miniature.jpg', type: 'jpeg', quality: 88 }); await b.close(); })();"
+          pkill -f "http.server 8765" || true
+
+      - name: Créer le direct sur la chaîne (${{ inputs.visibilite }})
+        id: bc
+        env:
+          YOUTUBE_STREAM_ID: ${{ secrets.YOUTUBE_STREAM_ID }}
+          YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
+          METADATA_FILE: Prerecorded_lives/input_METADATA_continu.txt
+          BROADCAST_ID_FILE: /tmp/broadcast_id
+          CHAINE: fr
+        run: |
+          node create_broadcast_custom.js || echo "::warning::Direct non créé par l'API : il partira avec les réglages de YouTube Studio."
+          if [ -s /tmp/broadcast_id ]; then
+            ID=$(cat /tmp/broadcast_id); echo "id=$ID" >> "$GITHUB_OUTPUT"
+            python3 scripts/apres_live.py regler "$ID" || true
+            echo "### 🔴 Le NON en continu : https://www.youtube.com/watch?v=$ID (${{ inputs.visibilite }}, ${{ inputs.format }}, ${{ inputs.heures }} h max)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 🔴 Diffuser (actualité relue toutes les 12 min ; arrêt tout seul à la fin, ou par Termux)
+        env:
+          YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
+          HEURES: ${{ inputs.heures }}
+        run: |
+          export DURATION_SECONDS=$(( HEURES * 3600 )); [ "$HEURES" = 6 ] && DURATION_SECONDS=20700   # 5 h 45 : marge avant la limite de 6 h
+          python3 continu/fabrique.py --boucle 12 > /tmp/fabrique.log 2>&1 &
+          python3 continu/garde.py veille "${{ steps.bc.outputs.id }}" &
+          bash continu/diffuser.sh
+          echo "--- journal de l'actualité ---"; tail -40 /tmp/fabrique.log || true

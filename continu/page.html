@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Le Journal du NON — En continu</title>
+<style>
+/* LE NON EN CONTINU — émission automatique. ?f=h → 1920×1080 (16:9) ; ?f=v → 1080×1920 (vertical).
+   Contenu : data.json (régénéré pendant le direct par fabrique.py), relu toutes les 60 s. */
+:root{--navy:#0b1426;--ink:#060a14;--bleu:#1f4fd1;--rouge:#d61f2c;--blanc:#f4f1ea;--or:#e2b13c;--gris:#9aa3b5;
+  --W:1920px;--H:1080px;--pad:64px;--t1:68px;--t2:46px;--t3:34px;--t4:27px}
+body.v{--W:1080px;--H:1920px;--pad:52px;--t1:84px;--t2:52px;--t3:40px;--t4:30px}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:var(--W);height:var(--H);overflow:hidden;background:var(--ink);color:var(--blanc);
+  font-family:"Noto Sans","DejaVu Sans",Arial,sans-serif}
+#fond{position:absolute;inset:0;background:
+  radial-gradient(ellipse at 20% 10%,rgba(31,79,209,.28),transparent 55%),
+  radial-gradient(ellipse at 85% 90%,rgba(214,31,44,.22),transparent 55%),
+  linear-gradient(160deg,#0b1426,#060a14 60%)}
+#grille{position:absolute;inset:0;opacity:.07;background-image:linear-gradient(rgba(255,255,255,.6) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(255,255,255,.6) 1px,transparent 1px);background-size:64px 64px;animation:glisse 40s linear infinite}
+@keyframes glisse{to{background-position:64px 64px}}
+/* barre du haut */
+#haut{position:absolute;left:0;right:0;top:0;height:110px;display:flex;align-items:center;gap:22px;padding:0 var(--pad);
+  background:linear-gradient(180deg,rgba(6,10,20,.95),rgba(6,10,20,.6));border-bottom:3px solid transparent;
+  border-image:linear-gradient(90deg,var(--bleu) 0 33%,var(--blanc) 33% 66%,var(--rouge) 66%) 1}
+#haut img{height:78px;width:78px;border-radius:50%}
+#nom{font-weight:900;font-size:34px;letter-spacing:1px}
+#nom small{display:block;font-size:20px;font-weight:700;color:var(--gris);letter-spacing:4px}
+#direct{margin-left:auto;display:flex;align-items:center;gap:12px;font-weight:900;font-size:26px}
+#direct i{width:16px;height:16px;border-radius:50%;background:var(--rouge);box-shadow:0 0 14px var(--rouge);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+#heure{font-variant-numeric:tabular-nums;font-weight:800;font-size:30px;color:var(--or);margin-left:18px}
+body.v #haut{height:130px;flex-wrap:wrap;align-content:center}
+/* bandeau défilant du bas */
+#bas{position:absolute;left:0;right:0;bottom:0;height:84px;display:flex;align-items:center;background:rgba(6,10,20,.92);
+  border-top:2px solid rgba(255,255,255,.12)}
+#bas b{flex:none;height:100%;display:flex;align-items:center;padding:0 26px;background:var(--rouge);font-weight:900;font-size:26px;letter-spacing:2px}
+#defil{flex:1;overflow:hidden;white-space:nowrap}
+#defil span{display:inline-block;padding-left:100%;font-size:30px;font-weight:600;animation:defile linear infinite}
+@keyframes defile{to{transform:translateX(-100%)}}
+/* scène */
+#scene{position:absolute;left:var(--pad);right:var(--pad);top:140px;bottom:110px}
+body.v #scene{top:180px;bottom:130px}
+body.v .grave{margin-top:auto}
+.chiffre .unite{font-size:var(--t2);color:var(--or);font-weight:800;margin-top:10px}
+.seg{position:absolute;inset:0;opacity:0;transform:translateY(24px);transition:opacity .9s ease,transform .9s ease;display:flex;flex-direction:column}
+.seg.on{opacity:1;transform:none}
+.etiq{display:inline-flex;align-self:flex-start;align-items:center;gap:14px;padding:12px 26px;font-weight:900;font-size:30px;letter-spacing:3px;
+  border-radius:6px;margin-bottom:34px}
+.rouge{background:var(--rouge)} .bleu{background:var(--bleu)} .or{background:var(--or);color:#111}
+.choc{font-family:"Noto Serif","DejaVu Serif",Georgia,serif;font-weight:900;font-size:var(--t1);line-height:1.08;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+.faits{margin-top:30px;display:flex;flex-direction:column;gap:22px}
+.fait{font-size:var(--t3);line-height:1.3;padding:14px 24px;border-left:8px solid var(--or);background:rgba(255,255,255,.05);
+  opacity:0;transform:translateX(-30px);transition:all .8s ease}
+.fait.on{opacity:1;transform:none}
+.grave{margin-top:30px;padding:24px 30px;background:rgba(214,31,44,.16);border:2px solid var(--rouge);border-radius:8px;font-size:var(--t3);line-height:1.3;
+  opacity:0;transition:opacity 1s}
+.grave.on{opacity:1}
+.grave b{color:#ff6b75;letter-spacing:2px;display:block;font-size:var(--t4);margin-bottom:8px}
+.src{margin-top:18px;font-size:24px;color:var(--gris)}
+.ctx p{font-size:var(--t2);line-height:1.32;margin-bottom:34px;opacity:.18;transition:opacity 1s}
+.ctx p.on{opacity:1}
+.ctx p mark{background:none;color:var(--or);font-weight:800}
+.ctxtitre{font-family:"Noto Serif","DejaVu Serif",serif;font-weight:900;font-size:calc(var(--t1)*.72);margin-bottom:36px}
+.chiffre{margin:auto 0;text-align:center}
+.chiffre .val{font-family:"Noto Serif","DejaVu Serif",serif;font-weight:900;font-size:calc(var(--t1)*2.3);color:var(--or);line-height:1;
+  text-shadow:0 0 50px rgba(226,177,60,.35);font-variant-numeric:tabular-nums}
+.chiffre .leg{margin-top:34px;font-size:var(--t2);line-height:1.25}
+.question{margin:auto 0;text-align:center}
+.question .q{font-family:"Noto Serif","DejaVu Serif",serif;font-weight:900;font-size:var(--t1);line-height:1.15}
+.question .chat{margin-top:44px;font-size:var(--t3);color:var(--gris)}
+.fil{display:flex;flex-direction:column;gap:20px}
+.carte{display:flex;gap:26px;align-items:flex-start;padding:24px 28px;background:rgba(255,255,255,.05);border-radius:10px;
+  border:1px solid rgba(255,255,255,.08);opacity:0;transform:translateY(20px);transition:all .8s ease}
+.carte.on{opacity:1;transform:none}
+.carte .h{flex:none;font-weight:900;color:var(--or);font-size:var(--t4);width:110px}
+.carte .t{font-size:var(--t3);font-weight:800;line-height:1.22}
+.carte .l{font-size:var(--t4);color:#cfd5e2;margin-top:8px;line-height:1.3}
+.carte .s{font-size:22px;color:var(--gris);margin-top:8px}
+.prochain{margin:auto 0;text-align:center}
+.prochain .k{font-size:var(--t3);color:var(--gris);letter-spacing:3px}
+.prochain .titre{font-family:"Noto Serif","DejaVu Serif",serif;font-weight:900;font-size:calc(var(--t1)*.8);margin:26px 0;line-height:1.15}
+.prochain .cpt{font-size:calc(var(--t1)*1.1);font-weight:900;color:var(--or);font-variant-numeric:tabular-nums}
+.prochain .abo{margin-top:40px;font-size:var(--t3)}
+.ident{margin:auto;text-align:center}
+.ident img{width:260px;height:260px;border-radius:50%;box-shadow:0 0 80px rgba(31,79,209,.5)}
+.ident .n{margin-top:30px;font-family:"Noto Serif","DejaVu Serif",serif;font-size:var(--t1);font-weight:900}
+.ident .s{margin-top:12px;font-size:var(--t3);letter-spacing:8px;color:var(--gris)}
+#balayage{position:absolute;top:0;bottom:0;width:35%;pointer-events:none;opacity:.35;background:linear-gradient(90deg,transparent,rgba(31,79,209,.6),rgba(244,241,234,.6),rgba(214,31,44,.6),transparent);
+  transform:translateX(-110%)}
+#balayage.go{animation:balaie 1.1s ease-in-out}
+@keyframes balaie{to{transform:translateX(400%)}}
+#prog{position:absolute;left:0;bottom:84px;height:5px;background:var(--or);width:0}
+</style>
+</head>
+<body>
+<div id="fond"></div><div id="grille"></div>
+<div id="haut"><img src="logo.png" alt=""><div id="nom">LE JOURNAL DU NON<small>EN CONTINU</small></div>
+  <div id="direct"><i></i>DIRECT<span id="heure">--:--</span></div></div>
+<div id="scene"></div>
+<div id="prog"></div>
+<div id="bas"><b>LE FIL</b><div id="defil"><span id="defiltxt">Chargement de l'actualité…</span></div></div>
+<div id="balayage"></div>
+<script>
+const V = new URLSearchParams(location.search).get('f') === 'v';
+if (V) document.body.classList.add('v');
+let D = null, tour = 0;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const R = Number(new URLSearchParams(location.search).get('rapide') || 1);   // test : ?rapide=0.1 → 10× plus vite
+const dort = ms => new Promise(r => setTimeout(r, ms * R));
+
+/* ------------------------------------------------------------------ SON : tout est synthétisé dans la page
+   (aucun fichier musical → aucun risque de droits / Content ID). Volume bas, sobre, style chaîne d'info. */
+let AC = null, master = null, nappe = null;
+function audio() {
+  if (AC) return; AC = new (window.AudioContext || window.webkitAudioContext)();
+  master = AC.createGain(); master.gain.value = 0.55; master.connect(AC.destination);
+}
+function bruit(dur) {
+  const b = AC.createBuffer(1, AC.sampleRate * dur, AC.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = AC.createBufferSource(); s.buffer = b; return s;
+}
+function souffle(vol = 0.10) {           // transition : souffle filtré qui monte puis retombe
+  try { audio(); const t = AC.currentTime, s = bruit(1.4), f = AC.createBiquadFilter(), g = AC.createGain();
+    f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(3500, t + 0.7);
+    f.frequency.exponentialRampToValueAtTime(600, t + 1.3);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.6); g.gain.linearRampToValueAtTime(0, t + 1.35);
+    s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + 1.4); } catch (e) {}
+}
+function impact(vol = 0.22) {            // ouverture d'alerte : coup grave et court
+  try { audio(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.9);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 1.25); } catch (e) {}
+}
+function tic(vol = 0.05) {               // apparition d'un fait : tic d'agence discret
+  try { audio(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+    o.type = 'triangle'; o.frequency.value = 1320; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.12);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.14); } catch (e) {}
+}
+/* nappe musicale de fond selon l'ambiance : accords lents + pulsation douce (comme un fond de JT) */
+const AMB = {
+  tension: { notes: [[146.8, 174.6, 220.0], [130.8, 155.6, 196.0], [116.5, 146.8, 174.6], [138.6, 164.8, 207.7]], puls: 0.9, vol: 0.05 },
+  grave:   { notes: [[110.0, 130.8, 164.8], [98.0, 123.5, 146.8], [87.3, 110.0, 130.8], [103.8, 123.5, 155.6]], puls: 0, vol: 0.045 },
+  info:    { notes: [[196.0, 246.9, 293.7], [174.6, 220.0, 261.6], [164.8, 196.0, 246.9], [174.6, 220.0, 293.7]], puls: 1.2, vol: 0.04 },
+};
+let ambEnCours = '', timerAmb = null;
+function ambiance(nom) {
+  try { audio(); if (nom === ambEnCours) return; ambEnCours = nom;
+    if (nappe) { const old = nappe; old.g.gain.linearRampToValueAtTime(0, AC.currentTime + 3); setTimeout(() => old.stop(), 3500); }
+    clearInterval(timerAmb);
+    const A = AMB[nom] || AMB.info, g = AC.createGain(), lp = AC.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900; g.gain.value = 0; g.connect(master); lp.connect(g);
+    g.gain.linearRampToValueAtTime(A.vol, AC.currentTime + 4);
+    let oscs = [], k = 0;
+    const accord = () => {
+      const t = AC.currentTime; oscs.forEach(o => { try { o.g.gain.linearRampToValueAtTime(0, t + 2.5); o.o.stop(t + 2.6); } catch (e) {} });
+      oscs = A.notes[k++ % A.notes.length].map((f, i) => { const o = AC.createOscillator(), gg = AC.createGain();
+        o.type = i ? 'sine' : 'triangle'; o.frequency.value = f; o.detune.value = (Math.random() - .5) * 8;
+        gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(0.33, t + 2.5); o.connect(gg); gg.connect(lp); o.start(t); return { o, g: gg }; });
+    };
+    accord(); timerAmb = setInterval(accord, 8000);
+    let tp = null; if (A.puls) tp = setInterval(() => { const t = AC.currentTime, o = AC.createOscillator(), gg = AC.createGain();
+      o.frequency.value = 55; gg.gain.setValueAtTime(0.25, t); gg.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(gg); gg.connect(lp); o.start(t); o.stop(t + 0.4); }, A.puls * 1000);
+    nappe = { g, stop() { clearInterval(tp); oscs.forEach(o => { try { o.o.stop(); } catch (e) {} }); g.disconnect(); } };
+  } catch (e) {}
+}
+
+/* ------------------------------------------------------------------ données */
+async function charge() {
+  try { const r = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) D = await r.json(); } catch (e) {}
+  if (D && D.fil && D.fil.length) $('#defiltxt').textContent = D.fil.map(x => `${x.titre}  (${x.source})`).join('     ◆     ');
+  const n = $('#defiltxt'); n.style.animationDuration = Math.max(60, n.textContent.length / 9) + 's';
+}
+setInterval(charge, 60000);
+setInterval(() => { $('#heure').textContent = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(new Date()); }, 1000);
+
+/* ------------------------------------------------------------------ séquences */
+function scene(html) {
+  const old = document.querySelector('.seg.on'); if (old) { old.classList.remove('on'); setTimeout(() => old.remove(), 1000); }
+  const el = document.createElement('div'); el.className = 'seg'; el.innerHTML = html; $('#scene').appendChild(el);
+  $('#balayage').classList.remove('go'); void $('#balayage').offsetWidth; $('#balayage').classList.add('go'); souffle();
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('on'))); return el;
+}
+async function barre(ms) {
+  const p = $('#prog'); p.style.transition = 'none'; p.style.width = '0'; void p.offsetWidth;
+  p.style.transition = `width ${ms * R}ms linear`; p.style.width = '100%'; await dort(ms);
+}
+async function ident() {
+  ambiance('info');
+  scene(`<div class="ident"><img src="logo.png"><div class="n">LE JOURNAL DU NON</div><div class="s">EN CONTINU</div></div>`);
+  await barre(6000);
+}
+async function alerte(a) {
+  ambiance('tension');
+  const el = scene(`<span class="etiq rouge">⚡ ALERTE</span><div class="choc">${esc(a.choc || a.titre)}</div>
+    <div class="faits">${(a.faits || []).map(f => `<div class="fait">${esc(f)}</div>`).join('')}</div>
+    ${a.pourquoi ? `<div class="grave"><b>POURQUOI C'EST GRAVE</b>${esc(a.pourquoi)}</div>` : ''}
+    <div class="src">Source : ${esc(a.source || '')}</div>`);
+  impact();
+  const faits = el.querySelectorAll('.fait'), total = 90000;
+  const pas = Math.min(16000, (total - 30000) / Math.max(1, faits.length));
+  const fin = barre(total);
+  await dort(9000);
+  for (const f of faits) { f.classList.add('on'); tic(); await dort(pas); }
+  const g = el.querySelector('.grave'); if (g) { g.classList.add('on'); tic(0.07); }
+  await fin;
+}
+async function contexte(a) {
+  if (!a.contexte || !a.contexte.length) return;
+  ambiance('grave');
+  const el = scene(`<span class="etiq bleu">🔎 CE QU'ILS NE DISENT PAS</span><div class="ctxtitre">${esc(a.contexte_titre || a.titre)}</div>
+    <div class="ctx">${a.contexte.map(p => `<p>${esc(p).replace(/\*\*(.+?)\*\*/g, '<mark>$1</mark>')}</p>`).join('')}</div>
+    <div class="src">D'après : ${esc(a.source || '')}</div>`);
+  const ps = el.querySelectorAll('.ctx p'), parP = 32000; const fin = barre(parP * ps.length + 4000);
+  for (const p of ps) { p.classList.add('on'); tic(0.04); await dort(parP); }
+  await fin;
+}
+async function chiffre(c) {
+  if (!c || !c.valeur) return;
+  ambiance('tension');
+  const el = scene(`<span class="etiq or">📊 LE CHIFFRE QUI FÂCHE</span><div class="chiffre"><div class="val">0</div>${c.unite ? `<div class="unite">${esc(c.unite)}</div>` : ''}
+    <div class="leg">${esc(c.legende)}</div><div class="src">Source : ${esc(c.source || '')}</div></div>`);
+  impact(0.15);
+  const cible = String(c.valeur), num = parseFloat(cible.replace(/\s/g, '').replace(',', '.')), val = el.querySelector('.val');
+  const suffixe = '';
+  if (isFinite(num)) {
+    const dec = (cible.split(/[,.]/)[1] || '').length, t0 = performance.now();
+    const anim = now => { const k = Math.min(1, (now - t0) / 4000), e = 1 - Math.pow(1 - k, 3);
+      val.textContent = (num * e).toLocaleString('fr-FR', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + suffixe;
+      if (k < 1) requestAnimationFrame(anim); else val.textContent = cible + suffixe; };
+    requestAnimationFrame(anim);
+  } else val.textContent = cible + suffixe;
+  await barre(45000);
+}
+async function question(q) {
+  if (!q) return;
+  ambiance('info');
+  scene(`<span class="etiq bleu">🗳️ À VOUS</span><div class="question"><div class="q">${esc(q)}</div>
+    <div class="chat">Votre avis dans le chat — il compte.</div></div>`);
+  await barre(35000);
+}
+async function fil(items) {
+  if (!items || !items.length) return;
+  ambiance('info');
+  const par = V ? 3 : 3, groupes = [];
+  for (let i = 0; i < items.length; i += par) groupes.push(items.slice(i, i + par));
+  for (const g of groupes.slice(0, 3)) {
+    const el = scene(`<span class="etiq rouge">🧵 LE FIL</span><div class="fil">${g.map(x => `<div class="carte"><div class="h">${esc(x.heure || '')}</div>
+      <div><div class="t">${esc(x.titre)}</div>${x.ligne ? `<div class="l">${esc(x.ligne)}</div>` : ''}<div class="s">${esc(x.source)}</div></div></div>`).join('')}</div>`);
+    const cs = el.querySelectorAll('.carte'); const fin = barre(54000);
+    for (const c of cs) { c.classList.add('on'); tic(0.04); await dort(1800); }
+    await fin;
+  }
+}
+async function prochain(p) {
+  if (!p) return;
+  ambiance('info');
+  const el = scene(`<div class="prochain"><div class="k">${p.debut ? 'LE PROCHAIN DIRECT DU JOURNAL DU NON' : 'À VOIR SUR LA CHAÎNE'}</div>
+    <div class="titre">${esc(p.titre || '')}</div>${p.debut ? '<div class="cpt">--</div>' : ''}
+    <div class="abo">Abonnez-vous et activez la cloche : vous serez prévenu.</div></div>`);
+  let t = null;
+  if (p.debut) { const c = el.querySelector('.cpt'), cible = new Date(p.debut).getTime();
+    const maj = () => { let s = Math.max(0, Math.round((cible - Date.now()) / 1000)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); s %= 60;
+      c.textContent = h > 48 ? new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(cible))
+        : `${h ? h + ' h ' : ''}${String(m).padStart(2, '0')} min ${String(s).padStart(2, '0')} s`; };
+    maj(); t = setInterval(maj, 1000); }
+  await barre(22000); clearInterval(t);
+}
+async function boucle() {
+  await charge();
+  for (;;) {
+    if (!D || !D.alertes || !D.alertes.length) {
+      ambiance('info');
+      scene(`<div class="ident"><img src="logo.png"><div class="n">LE JOURNAL DU NON</div><div class="s">L'ACTUALITÉ ARRIVE…</div></div>`);
+      await dort(20000); await charge(); continue;
+    }
+    const a = D.alertes[tour % D.alertes.length];
+    if (tour % 3 === 0) await ident();
+    await alerte(a);
+    await contexte(a);
+    await chiffre(a.chiffre || D.chiffre);
+    await question(a.question || D.question);
+    await fil((D.fil || []).slice((tour * 3) % Math.max(1, (D.fil || []).length)).concat(D.fil || []).slice(0, 9));
+    await prochain(D.prochain);
+    tour++;
+    await charge();
+  }
+}
+boucle();
+</script>
+</body>
+</html>
