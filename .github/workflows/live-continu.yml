@@ -100,6 +100,7 @@ jobs:
         env:
           YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
           HEURES: ${{ inputs.heures }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           export DURATION_SECONDS=$(( HEURES * 3600 )); [ "$HEURES" = 6 ] && DURATION_SECONDS=20700   # 5 h 45 : marge avant la limite de 6 h
           python3 continu/fabrique.py --boucle 12 > /tmp/fabrique.log 2>&1 &

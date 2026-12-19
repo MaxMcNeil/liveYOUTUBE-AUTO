@@ -122,43 +122,44 @@ function bruit(dur) {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const s = AC.createBufferSource(); s.buffer = b; return s;
 }
-function souffle(vol = 0.10) {           // transition : souffle filtré qui monte puis retombe
+function souffle(vol = 0.05) {           // transition : souffle filtré qui monte puis retombe
   try { audio(); const t = AC.currentTime, s = bruit(1.4), f = AC.createBiquadFilter(), g = AC.createGain();
     f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(3500, t + 0.7);
     f.frequency.exponentialRampToValueAtTime(600, t + 1.3);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.6); g.gain.linearRampToValueAtTime(0, t + 1.35);
     s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + 1.4); } catch (e) {}
 }
-function impact(vol = 0.22) {            // ouverture d'alerte : coup grave et court
+function impact(vol = 0.08) {            // ouverture d'alerte : coup grave et court
   try { audio(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.9);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
     o.connect(g); g.connect(master); o.start(t); o.stop(t + 1.25); } catch (e) {}
 }
-function tic(vol = 0.05) {               // apparition d'un fait : tic d'agence discret
+function tic(vol = 0.025) {               // apparition d'un fait : tic d'agence discret
   try { audio(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
-    o.type = 'triangle'; o.frequency.value = 1320; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.12);
+    o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.12);
     o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.14); } catch (e) {}
 }
 /* nappe musicale de fond selon l'ambiance : accords lents + pulsation douce (comme un fond de JT) */
 const AMB = {
-  tension: { notes: [[146.8, 174.6, 220.0], [130.8, 155.6, 196.0], [116.5, 146.8, 174.6], [138.6, 164.8, 207.7]], puls: 0.9, vol: 0.05 },
-  grave:   { notes: [[110.0, 130.8, 164.8], [98.0, 123.5, 146.8], [87.3, 110.0, 130.8], [103.8, 123.5, 155.6]], puls: 0, vol: 0.045 },
-  info:    { notes: [[196.0, 246.9, 293.7], [174.6, 220.0, 261.6], [164.8, 196.0, 246.9], [174.6, 220.0, 293.7]], puls: 1.2, vol: 0.04 },
+  tension: { notes: [[146.8, 174.6, 220.0], [130.8, 164.8, 196.0], [116.5, 146.8, 174.6], [130.8, 164.8, 196.0]], puls: 0, vol: 0.025 },
+  grave:   { notes: [[110.0, 130.8, 164.8], [98.0, 123.5, 146.8], [87.3, 110.0, 130.8], [98.0, 123.5, 146.8]], puls: 0, vol: 0.022 },
+  info:    { notes: [[196.0, 246.9, 293.7], [174.6, 220.0, 261.6], [164.8, 196.0, 246.9], [174.6, 220.0, 261.6]], puls: 0, vol: 0.02 },
 };
 let ambEnCours = '', timerAmb = null;
+const MUSIQUE_PAGE = new URLSearchParams(location.search).get('musique') !== '0';   // 0 = vraie musique jouée à côté (release « music »)
 function ambiance(nom) {
-  try { audio(); if (nom === ambEnCours) return; ambEnCours = nom;
+  try { audio(); if (!MUSIQUE_PAGE || nom === ambEnCours) return; ambEnCours = nom;
     if (nappe) { const old = nappe; old.g.gain.linearRampToValueAtTime(0, AC.currentTime + 3); setTimeout(() => old.stop(), 3500); }
     clearInterval(timerAmb);
     const A = AMB[nom] || AMB.info, g = AC.createGain(), lp = AC.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 900; g.gain.value = 0; g.connect(master); lp.connect(g);
+    lp.type = 'lowpass'; lp.frequency.value = 520; g.gain.value = 0; g.connect(master); lp.connect(g);
     g.gain.linearRampToValueAtTime(A.vol, AC.currentTime + 4);
     let oscs = [], k = 0;
     const accord = () => {
       const t = AC.currentTime; oscs.forEach(o => { try { o.g.gain.linearRampToValueAtTime(0, t + 2.5); o.o.stop(t + 2.6); } catch (e) {} });
       oscs = A.notes[k++ % A.notes.length].map((f, i) => { const o = AC.createOscillator(), gg = AC.createGain();
-        o.type = i ? 'sine' : 'triangle'; o.frequency.value = f; o.detune.value = (Math.random() - .5) * 8;
+        o.type = 'sine'; o.frequency.value = f; o.detune.value = (Math.random() - .5) * 8;
         gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(0.33, t + 2.5); o.connect(gg); gg.connect(lp); o.start(t); return { o, g: gg }; });
     };
     accord(); timerAmb = setInterval(accord, 8000);
@@ -205,7 +206,7 @@ async function alerte(a) {
   const fin = barre(total);
   await dort(9000);
   for (const f of faits) { f.classList.add('on'); tic(); await dort(pas); }
-  const g = el.querySelector('.grave'); if (g) { g.classList.add('on'); tic(0.07); }
+  const g = el.querySelector('.grave'); if (g) { g.classList.add('on'); tic(0.03); }
   await fin;
 }
 async function contexte(a) {
@@ -215,7 +216,7 @@ async function contexte(a) {
     <div class="ctx">${a.contexte.map(p => `<p>${esc(p).replace(/\*\*(.+?)\*\*/g, '<mark>$1</mark>')}</p>`).join('')}</div>
     <div class="src">D'après : ${esc(a.source || '')}</div>`);
   const ps = el.querySelectorAll('.ctx p'), parP = 32000; const fin = barre(parP * ps.length + 4000);
-  for (const p of ps) { p.classList.add('on'); tic(0.04); await dort(parP); }
+  for (const p of ps) { p.classList.add('on'); tic(0.02); await dort(parP); }
   await fin;
 }
 async function chiffre(c) {
@@ -223,7 +224,7 @@ async function chiffre(c) {
   ambiance('tension');
   const el = scene(`<span class="etiq or">📊 LE CHIFFRE QUI FÂCHE</span><div class="chiffre"><div class="val">0</div>${c.unite ? `<div class="unite">${esc(c.unite)}</div>` : ''}
     <div class="leg">${esc(c.legende)}</div><div class="src">Source : ${esc(c.source || '')}</div></div>`);
-  impact(0.15);
+  impact(0.06);
   const cible = String(c.valeur), num = parseFloat(cible.replace(/\s/g, '').replace(',', '.')), val = el.querySelector('.val');
   const suffixe = '';
   if (isFinite(num)) {
@@ -251,7 +252,7 @@ async function fil(items) {
     const el = scene(`<span class="etiq rouge">🧵 LE FIL</span><div class="fil">${g.map(x => `<div class="carte"><div class="h">${esc(x.heure || '')}</div>
       <div><div class="t">${esc(x.titre)}</div>${x.ligne ? `<div class="l">${esc(x.ligne)}</div>` : ''}<div class="s">${esc(x.source)}</div></div></div>`).join('')}</div>`);
     const cs = el.querySelectorAll('.carte'); const fin = barre(54000);
-    for (const c of cs) { c.classList.add('on'); tic(0.04); await dort(1800); }
+    for (const c of cs) { c.classList.add('on'); tic(0.02); await dort(1800); }
     await fin;
   }
 }
