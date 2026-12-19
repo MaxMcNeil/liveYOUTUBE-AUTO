@@ -59,10 +59,10 @@ jobs:
       affiche: ${{ steps.q.outputs.affiche }}
     steps:
       - name: 🛑 Garde — pas de direct automatique sur Le Journal du NON (vrais directs à la main seulement)
-        if: env.CHAINE == 'fr' && vars.LIVES_AUTO_FR != 'oui'
+        if: (env.CHAINE == 'fr' && vars.LIVES_AUTO_FR != 'oui') || (env.CHAINE == 'ar' && vars.LIVES_AUTO_AR != 'oui')
         run: |
-          echo "::error::Direct automatique bloqué sur Le Journal du NON : depuis le 30/11, les directs lancés par les workflows (vidéos préenregistrées) ont fait chuter la portée des vrais directs. Les directs FR se font à la main, en vrai direct (OBS). Pour réactiver plus tard (Termux) : gh variable set LIVES_AUTO_FR -b oui -R MaxMcNeil/liveYOUTUBE-AUTO"
-          echo "### 🛑 Direct automatique bloqué sur Le Journal du NON : depuis le 30/11, les directs lancés par les workflows (vidéos préenregistrées) ont fait chuter la portée des vrais directs. Les directs FR se font à la main, en vrai direct (OBS). Pour réactiver plus tard (Termux) : gh variable set LIVES_AUTO_FR -b oui -R MaxMcNeil/liveYOUTUBE-AUTO" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Direct de vidéo préenregistrée bloqué (chaîne $CHAINE) : depuis le 30/11, les directs lancés par les workflows (vidéos préenregistrées) ont fait chuter la portée des vrais directs. Les directs se font à la main, en vrai direct (OBS). Pour réactiver plus tard (Termux) : gh variable set LIVES_AUTO_FR (ou LIVES_AUTO_AR) -b oui -R MaxMcNeil/liveYOUTUBE-AUTO"
+          echo "### 🛑 Direct de vidéo préenregistrée bloqué (chaîne $CHAINE) : depuis le 30/11, les directs lancés par les workflows (vidéos préenregistrées) ont fait chuter la portée des vrais directs. Les directs se font à la main, en vrai direct (OBS). Pour réactiver plus tard (Termux) : gh variable set LIVES_AUTO_FR (ou LIVES_AUTO_AR) -b oui -R MaxMcNeil/liveYOUTUBE-AUTO" >> "$GITHUB_STEP_SUMMARY"
           exit 1
       - uses: actions/checkout@v4
       - id: q
