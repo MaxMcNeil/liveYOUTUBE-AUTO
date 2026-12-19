@@ -119,14 +119,14 @@ def meta_desc(url):
 def ia(prompt):
     k = os.getenv("GEMINI_API_KEY", "").strip()
     if k:
-        for modele in ("gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+        for modele in ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"):
             try:
                 corps = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
                                     "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"}}).encode()
                 req = urllib.request.Request(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{modele}:generateContent?key={k}",
-                    data=corps, headers={"Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=120) as r:
+                    data=corps, headers={"Content-Type": "application/json", **UA})
+                with urllib.request.urlopen(req, timeout=240) as r:
                     j = json.load(r)
                 return j["candidates"][0]["content"]["parts"][0]["text"], f"Gemini {modele}"
             except Exception as e:  # noqa: BLE001
@@ -138,7 +138,7 @@ def ia(prompt):
                 corps = json.dumps({"model": modele, "temperature": 0.7, "response_format": {"type": "json_object"},
                                     "messages": [{"role": "user", "content": prompt}]}).encode()
                 req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", data=corps,
-                                             headers={"Content-Type": "application/json", "Authorization": f"Bearer {k}"})
+                                             headers={"Content-Type": "application/json", "Authorization": f"Bearer {k}", **UA})
                 with urllib.request.urlopen(req, timeout=120) as r:
                     j = json.load(r)
                 return j["choices"][0]["message"]["content"], f"Groq {modele}"

@@ -44,10 +44,10 @@ def main():
         time.sleep(60)
         try:
             at = jeton()
-            flux = os.getenv("YOUTUBE_STREAM_ID", "")
-            # le direct « par défaut » de la chaîne qui s'allume sur la MÊME clé de flux que nous, c'est nous : ignoré
-            autre = [b for b in directs(at, "active") if b["id"] != nous
-                     and not (flux and b.get("contentDetails", {}).get("boundStreamId") in (flux, None))]
+            # les directs « actifs » ne comptent pas : le direct par défaut de la chaîne s'allume tout seul quand notre
+            # flux arrive (c'était lui qui coupait tout). Seuls comptent : un direct PROGRAMMÉ qui approche, et notre
+            # propre direct clos par YouTube (un autre direct a pris la clé).
+            autre = []
             u = f"https://www.googleapis.com/youtube/v3/liveBroadcasts?part=status&id={nous}"
             fini = bool(nous) and all(x["status"]["lifeCycleStatus"] in ("complete", "revoked") for x in json.load(
                 urllib.request.urlopen(urllib.request.Request(u, headers={"Authorization": f"Bearer {at}"}), timeout=20)).get("items", [{"status": {"lifeCycleStatus": "complete"}}]))
