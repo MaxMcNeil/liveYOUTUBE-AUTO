@@ -23,9 +23,11 @@ if pulseaudio --start --exit-idle-time=-1 >/tmp/pulse.log 2>&1 && sleep 1 \
 else echo "::warning::Son indisponible : direct sans son."; fi
 
 CHROME="$(node -e "console.log(require('playwright').chromium.executablePath())")"
+# jamais la bulle « Traduire cette page ? » à l'écran
+mkdir -p /tmp/profil-continu/Default && echo '{"translate":{"enabled":false},"translate_blocked_languages":["fr"]}' > /tmp/profil-continu/Default/Preferences
 "$CHROME" --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required \
   --window-size="${RES/x/,}" --window-position=0,0 --no-sandbox --disable-dev-shm-usage --no-first-run \
-  --disable-features=Translate,TranslateUI --user-data-dir=/tmp/profil-continu \
+  --lang=fr-FR --disable-features=Translate,TranslateUI,TranslateBubbleUI --user-data-dir=/tmp/profil-continu \
   "http://127.0.0.1:8765/page.html?f=$FORMAT" >/tmp/chrome.log 2>&1 & PIDS+=($!)
 sleep 8
 
