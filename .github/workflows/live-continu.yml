@@ -103,6 +103,6 @@ jobs:
         run: |
           export DURATION_SECONDS=$(( HEURES * 3600 )); [ "$HEURES" = 6 ] && DURATION_SECONDS=20700   # 5 h 45 : marge avant la limite de 6 h
           python3 continu/fabrique.py --boucle 12 > /tmp/fabrique.log 2>&1 &
-          python3 continu/garde.py veille "${{ steps.bc.outputs.id }}" &
+          YOUTUBE_STREAM_ID="${{ secrets.YOUTUBE_STREAM_ID }}" python3 continu/garde.py veille "${{ steps.bc.outputs.id }}" &
           bash continu/diffuser.sh
           echo "--- journal de l'actualité ---"; tail -40 /tmp/fabrique.log || true

@@ -23,7 +23,7 @@ def jeton():
 
 
 def directs(at, statut):
-    u = f"https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status&broadcastStatus={statut}&maxResults=10"
+    u = f"https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails&broadcastStatus={statut}&maxResults=10"
     return json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"Authorization": f"Bearer {at}"}), timeout=20)).get("items", [])
 
 
@@ -44,7 +44,17 @@ def main():
         time.sleep(60)
         try:
             at = jeton()
-            autre = [b for b in directs(at, "active") if b["id"] != nous]
+            flux = os.getenv("YOUTUBE_STREAM_ID", "")
+            # le direct « par défaut » de la chaîne qui s'allume sur la MÊME clé de flux que nous, c'est nous : ignoré
+            autre = [b for b in directs(at, "active") if b["id"] != nous
+                     and not (flux and b.get("contentDetails", {}).get("boundStreamId") in (flux, None))]
+            u = f"https://www.googleapis.com/youtube/v3/liveBroadcasts?part=status&id={nous}"
+            fini = bool(nous) and all(x["status"]["lifeCycleStatus"] in ("complete", "revoked") for x in json.load(
+                urllib.request.urlopen(urllib.request.Request(u, headers={"Authorization": f"Bearer {at}"}), timeout=20)).get("items", [{"status": {"lifeCycleStatus": "complete"}}]))
+            if fini:
+                print("⏹ Notre direct a été clos sur YouTube (un autre direct a pris la clé de flux) : arrêt.")
+                subprocess.run(["pkill", "-INT", "-f", "x11grab"], check=False)
+                return 0
             bientot = [b for b in directs(at, "upcoming") if b["id"] != nous and b["snippet"].get("scheduledStartTime")
                        and (datetime.fromisoformat(b["snippet"]["scheduledStartTime"].replace("Z", "+00:00"))
                             - datetime.now(timezone.utc)).total_seconds() < 600]
