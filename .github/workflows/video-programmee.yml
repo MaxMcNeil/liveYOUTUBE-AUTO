@@ -4,6 +4,7 @@ name: Publication automatique — direct vertical immédiat + Première horizont
 # est publiée (ou toi : Run workflow). Il prend le DERNIER résultat (aucun nom à retenir) et la chaîne de sa LANGUE
 # (fr → Le Journal du NON, ar → Gulf Think-Tank ; une autre langue n'est jamais envoyée sur ces chaînes).
 #
+#   🛑 AUCUN direct automatique, sur les deux chaînes (variables LIVES_AUTO_FR / LIVES_AUTO_AR = oui pour réactiver) — seule la Première part.
 #   🔴 VERSION VERTICALE → DIRECT au meilleur créneau des 48 h, appris du tableau de bord (heures de tes meilleurs directs × meilleurs jours) ; tout de suite si on y est : miniature « direct » 16:9,
 #      titre, description, mots-clés, catégorie, langue posés par le direct. Sécurités : si un direct tourne déjà sur la
 #      chaîne (ton direct OBS par exemple), il attend qu'il finisse (jusqu'à 5 h) au lieu de lui couper la clé ; jamais deux
@@ -60,6 +61,11 @@ jobs:
           GH_TOKEN: ${{ secrets.PUBLI_TOKEN || github.token }}
           SANS_VIDEO: "1"
         run: python3 scripts/video_programmee.py preparer
+      - name: 🛑 Pas de direct automatique, toutes chaînes (la vidéo sort en Première horizontale)
+        if: (env.CHAINE == 'fr' && vars.LIVES_AUTO_FR != 'oui') || (env.CHAINE == 'ar' && vars.LIVES_AUTO_AR != 'oui')
+        run: |
+          echo "VERTICALE=" >> "$GITHUB_ENV"
+          echo "### 🛑 Pas de direct automatique sur la chaîne $CHAINE : seule la Première horizontale est programmée (les directs se font à la main, en vrai direct). Réactiver : gh variable set LIVES_AUTO_FR (ou LIVES_AUTO_AR) -b oui -R MaxMcNeil/liveYOUTUBE-AUTO" >> "$GITHUB_STEP_SUMMARY"
       - name: Ce qui marche sur ta chaîne (heures et jours de tes meilleurs directs)
         if: env.VERTICALE == '1'
         env:
