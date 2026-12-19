@@ -33,7 +33,19 @@ def main():
         return 0
     mode = sys.argv[1] if len(sys.argv) > 1 else "avant"
     if mode == "avant":
-        actifs = directs(jeton(), "active")
+        at = jeton()
+        actifs = directs(at, "active")
+        # un ancien « 🔴 EN CONTINU » resté allumé (run coupé/annulé : YouTube le garde « en direct » plusieurs minutes)
+        # n'est pas un vrai direct : on le clôt proprement et on démarre. Un seul continu peut tourner à la fois.
+        for b in [x for x in actifs if x["snippet"]["title"].startswith("🔴 EN CONTINU")]:
+            try:
+                urllib.request.urlopen(urllib.request.Request(
+                    f"https://www.googleapis.com/youtube/v3/liveBroadcasts/transition?broadcastStatus=complete&id={b['id']}&part=status",
+                    data=b"", method="POST", headers={"Authorization": f"Bearer {at}"}), timeout=20)
+                print(f"Ancien direct continu « {b['snippet']['title']} » resté allumé : clos.")
+            except Exception as e:  # noqa: BLE001
+                print(f"Ancien direct continu non clos ({e}) : on continue quand même.")
+            actifs.remove(b)
         if actifs:
             print(f"::error::Un direct est DÉJÀ en cours sur la chaîne (« {actifs[0]['snippet']['title']} ») : "
                   "le NON EN CONTINU ne démarre pas pour ne pas le couper. Relance-le après ton direct.")
