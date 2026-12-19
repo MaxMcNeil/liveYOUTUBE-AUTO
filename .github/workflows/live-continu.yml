@@ -48,6 +48,12 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
+      - name: 🛑 Garde — pas de direct automatique sur Le Journal du NON (vrais directs à la main seulement)
+        if: vars.LIVES_AUTO_FR != 'oui'
+        run: |
+          echo "::error::Direct automatique bloqué sur Le Journal du NON : depuis le 30/11, les directs lancés par les workflows (vidéos préenregistrées) ont fait chuter la portée des vrais directs. Les directs FR se font à la main, en vrai direct (OBS). Pour réactiver plus tard (Termux) : gh variable set LIVES_AUTO_FR -b oui -R MaxMcNeil/liveYOUTUBE-AUTO"
+          echo "### 🛑 Direct automatique bloqué sur Le Journal du NON : depuis le 30/11, les directs lancés par les workflows (vidéos préenregistrées) ont fait chuter la portée des vrais directs. Les directs FR se font à la main, en vrai direct (OBS). Pour réactiver plus tard (Termux) : gh variable set LIVES_AUTO_FR -b oui -R MaxMcNeil/liveYOUTUBE-AUTO" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
