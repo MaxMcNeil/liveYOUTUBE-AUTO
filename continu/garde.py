@@ -57,7 +57,10 @@ def main():
                 return 0
             bientot = [b for b in directs(at, "upcoming") if b["id"] != nous and b["snippet"].get("scheduledStartTime")
                        and (datetime.fromisoformat(b["snippet"]["scheduledStartTime"].replace("Z", "+00:00"))
-                            - datetime.now(timezone.utc)).total_seconds() < 600]
+                            - datetime.now(timezone.utc)).total_seconds() < 600
+                       # heure DÉJÀ passée = le direct « par défaut » de la chaîne (toujours « à venir »), pas un vrai direct
+                       and (datetime.fromisoformat(b["snippet"]["scheduledStartTime"].replace("Z", "+00:00"))
+                            - datetime.now(timezone.utc)).total_seconds() > 0]
         except Exception as e:  # noqa: BLE001
             print(f"  veille : lecture impossible ({str(e)[:80]}), on réessaie")
             continue
