@@ -77,6 +77,13 @@ body.v .grave{margin-top:auto}
 .carte .t{font-size:var(--t3);font-weight:800;line-height:1.22}
 .carte .l{font-size:var(--t4);color:#cfd5e2;margin-top:8px;line-height:1.3}
 .carte .s{font-size:22px;color:var(--gris);margin-top:8px}
+.cybtitre{font-size:var(--t3);font-weight:800;margin:6px 0 18px;line-height:1.2}
+.cybtitre b{color:var(--rouge,#e63946)}
+.cyb .carte .h{width:auto;min-width:110px}
+body:not(.v) .cyb .carte{padding:16px 28px}
+body:not(.v) .cyb{gap:14px}
+.cyb .carte .g{display:inline-block;margin-top:8px;padding:3px 12px;border:1px solid #e63946;color:#ff8a8a;border-radius:4px;font-size:20px;font-weight:800;letter-spacing:1px}
+.avert{font-size:20px;color:var(--gris);margin-top:16px;line-height:1.35}
 .prochain{margin:auto 0;text-align:center}
 .prochain .k{font-size:var(--t3);color:var(--gris);letter-spacing:3px}
 .prochain .titre{font-family:"Noto Serif","DejaVu Serif",serif;font-weight:900;font-size:calc(var(--t1)*.8);margin:26px 0;line-height:1.15}
@@ -114,7 +121,7 @@ const dort = ms => new Promise(r => setTimeout(r, ms * R));
    (aucun fichier musical → aucun risque de droits / Content ID). Volume bas, sobre, style chaîne d'info. */
 let AC = null, master = null, nappe = null;
 function audio() {
-  if (AC) return; AC = new (window.AudioContext || window.webkitAudioContext)();
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; } AC = new (window.AudioContext || window.webkitAudioContext)();
   master = AC.createGain(); master.gain.value = 0.55; master.connect(AC.destination);
 }
 function bruit(dur) {
@@ -123,20 +130,20 @@ function bruit(dur) {
   const s = AC.createBufferSource(); s.buffer = b; return s;
 }
 function souffle(vol = 0.05) {           // transition : souffle filtré qui monte puis retombe
-  try { audio(); const t = AC.currentTime, s = bruit(1.4), f = AC.createBiquadFilter(), g = AC.createGain();
+  try { audio(); baisse(1.7, 0.4); const t = AC.currentTime, s = bruit(1.4), f = AC.createBiquadFilter(), g = AC.createGain();
     f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(3500, t + 0.7);
     f.frequency.exponentialRampToValueAtTime(600, t + 1.3);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.6); g.gain.linearRampToValueAtTime(0, t + 1.35);
     s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + 1.4); } catch (e) {}
 }
 function impact(vol = 0.08) {            // ouverture d'alerte : coup grave et court
-  try { audio(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  try { audio(); baisse(1.8, 0.3); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.9);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
     o.connect(g); g.connect(master); o.start(t); o.stop(t + 1.25); } catch (e) {}
 }
 function tic(vol = 0.025) {               // apparition d'un fait : tic d'agence discret
-  try { audio(); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  try { audio(); baisse(0.5, 0.6); const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
     o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.12);
     o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.14); } catch (e) {}
 }
@@ -147,9 +154,42 @@ const AMB = {
   info:    { notes: [[196.0, 246.9, 293.7], [174.6, 220.0, 261.6], [164.8, 196.0, 246.9], [174.6, 220.0, 261.6]], puls: 0, vol: 0.02 },
 };
 let ambEnCours = '', timerAmb = null;
-const MUSIQUE_PAGE = new URLSearchParams(location.search).get('musique') !== '0';   // 0 = vraie musique jouée à côté (release « music »)
+let PM = new URLSearchParams(location.search).get('musique');
+const MUSIQUE_PAGE = PM !== '0';        // 0 = aucune musique ; « fichiers » = tes morceaux (release « music ») joués par la page
+/* ---- LECTEUR DE MUSIQUE : tous tes morceaux, mélangés, enchaînés sans fin. La musique ne baisse QUE pendant un
+   effet (transition, coup d'alerte, tic) et remonte aussitôt après. Une piste illisible est sautée. */
+const MUS_VOL = 0.24; let mus = null;
+function baisse(duree = 1.6, niveau = 0.35) {
+  if (!mus) return; const t = AC.currentTime, g = mus.g.gain;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(MUS_VOL * niveau, t + 0.12); g.linearRampToValueAtTime(MUS_VOL, t + duree);
+}
+async function musique() {
+  if (PM !== 'fichiers') return;
+  let liste = [];
+  try { liste = await (await fetch('musique/liste.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch (e) {}
+  if (!Array.isArray(liste) || !liste.length) { PM = '1'; ambEnCours = ''; ambiance('info'); return; }   // pas de morceau → nappe douce de secours
+  audio();
+  const el = new Audio(); el.preload = 'auto';
+  const src = AC.createMediaElementSource(el), g = AC.createGain(); g.gain.value = 0; src.connect(g); g.connect(master);
+  mus = { el, g };
+  if (nappe) { nappe.g.gain.linearRampToValueAtTime(0, AC.currentTime + 3); const o = nappe; setTimeout(() => o.stop(), 3500); nappe = null; }
+  clearInterval(timerAmb);
+  let file = [], dernier = '', ratés = 0;
+  const melange = () => { const l = liste.slice(); for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+    if (l.length > 1 && l[0] === dernier) l.push(l.shift()); return l; };
+  const suivant = () => {
+    if (!file.length) file = melange();
+    dernier = file.shift(); el.src = 'musique/' + encodeURIComponent(dernier);
+    const t = AC.currentTime; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(MUS_VOL, t + 3);
+    el.play().catch(() => setTimeout(suivant, 1500));
+  };
+  el.addEventListener('ended', () => { ratés = 0; suivant(); });
+  el.addEventListener('error', () => { if (++ratés < liste.length * 2) setTimeout(suivant, 800); });
+  suivant();
+}
 function ambiance(nom) {
-  try { audio(); if (!MUSIQUE_PAGE || nom === ambEnCours) return; ambEnCours = nom;
+  try { audio(); if (mus || PM === 'fichiers' || !MUSIQUE_PAGE || nom === ambEnCours) return; ambEnCours = nom;
     if (nappe) { const old = nappe; old.g.gain.linearRampToValueAtTime(0, AC.currentTime + 3); setTimeout(() => old.stop(), 3500); }
     clearInterval(timerAmb);
     const A = AMB[nom] || AMB.info, g = AC.createGain(), lp = AC.createBiquadFilter();
@@ -256,6 +296,23 @@ async function fil(items) {
     await fin;
   }
 }
+async function cyberattaques(c) {      // dls-monitor : organisations françaises revendiquées par des rançongiciels
+  if (!c || !c.victimes || !c.victimes.length) return;
+  ambiance('tension');
+  const n = V ? 4 : 3, dec = (tour * n) % c.victimes.length;
+  const liste = c.victimes.slice(dec).concat(c.victimes.slice(0, dec)).slice(0, n).sort((a, b) => String(b.quand).localeCompare(String(a.quand)));
+  const el = scene(`<span class="etiq rouge">🛡️ CYBERATTAQUES — FRANCE</span>
+    <div class="cybtitre">${c.n30 > 1 ? `<b>${c.n30}</b> organisations françaises revendiquées par des gangs de rançongiciels en 30 jours. Les dernières :` : 'Les dernières organisations françaises revendiquées par des gangs de rançongiciels :'}</div>
+    <div class="fil cyb">${liste.map(x => `<div class="carte"><div class="h">${esc(x.jour)}</div>
+      <div><div class="t">${esc(x.nom)}</div>${x.secteur ? `<div class="l">Secteur : ${esc(x.secteur)}</div>` : ''}
+      ${x.groupe ? `<div class="g">REVENDIQUÉ PAR ${esc(x.groupe)}</div>` : ''}</div></div>`).join('')}</div>
+    <div class="avert">Revendications publiées par les groupes criminels eux-mêmes — non confirmées par les organisations visées. Source : ransomware.live</div>`);
+  impact(0.05);
+  const cs = el.querySelectorAll('.carte'); const fin = barre(50000);
+  await dort(3000);
+  for (const k of cs) { k.classList.add('on'); tic(0.02); await dort(2200); }
+  await fin;
+}
 async function prochain(p) {
   if (!p) return;
   ambiance('info');
@@ -284,12 +341,14 @@ async function boucle() {
     await contexte(a);
     await chiffre(a.chiffre || D.chiffre);
     await question(a.question || D.question);
+    await cyberattaques(D.cyber);
     await fil((D.fil || []).slice((tour * 3) % Math.max(1, (D.fil || []).length)).concat(D.fil || []).slice(0, 9));
     await prochain(D.prochain);
     tour++;
     await charge();
   }
 }
+musique().catch(() => {});
 boucle();
 </script>
 </body>

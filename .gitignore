@@ -13,3 +13,5 @@ facecam/template/avatar.jpg
 # Fichiers temporaires locaux (tests, essais avant commit)
 *.tmp
 .DS_Store
+continu/musique/
+continu/data.json

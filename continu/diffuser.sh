@@ -22,18 +22,21 @@ if pulseaudio --start --exit-idle-time=-1 >/tmp/pulse.log 2>&1 && sleep 1 \
   echo "Son : capturé (musique et effets de la page)."
 else echo "::warning::Son indisponible : direct sans son."; fi
 
-# MUSIQUE : les morceaux de ta release « music » (bibliothèque audio YouTube : aucun risque de droits), en boucle
-# aléatoire et à bas volume ; les bruitages (« disk drive », « insert »…) sont écartés. Sans morceau : nappe douce de la page.
+# MUSIQUE : TOUS les morceaux de ta release « music » (mp3, m4a, ogg, wav), mélangés et enchaînés sans fin par la page
+# elle-même : elle ne baisse que pendant un effet (transition, coup, tic) puis remonte. Mets à jour la release quand tu veux :
+# chaque direct reprend la liste du moment. Les bruitages (« disk drive », « insert »…) sont écartés.
 MUSIQUE=1
-mkdir -p /tmp/musique && gh release download music -R "${GITHUB_REPOSITORY:-MaxMcNeil/liveYOUTUBE-AUTO}" -p "*.mp3" -D /tmp/musique --clobber 2>/dev/null || true
-ls /tmp/musique/*.mp3 2>/dev/null | grep -viE "disk|drive|insert|alarm|ytmusicfree" > /tmp/musique.lst || true
-if [ "$PULSE" = 1 ] && [ -s /tmp/musique.lst ]; then
-  MUSIQUE=0
-  echo "Musique : $(wc -l < /tmp/musique.lst) morceau(x) de la release « music »."
-  ( while true; do shuf /tmp/musique.lst | while read -r m; do
-      ffmpeg -hide_banner -loglevel error -re -i "$m" -af "volume=0.13,afade=t=in:d=3" -f pulse -device flux "musique" || sleep 2
-    done; done ) & PIDS+=($!)
-fi
+rm -rf musique && mkdir -p musique
+gh release download music -R "${GITHUB_REPOSITORY:-MaxMcNeil/liveYOUTUBE-AUTO}" -p "*.mp3" -p "*.m4a" -p "*.ogg" -p "*.wav" -D musique --clobber 2>/dev/null || true
+python3 - <<'PY'
+import json, os, re
+l = sorted(f for f in os.listdir("musique") if re.search(r"\.(mp3|m4a|ogg|wav)$", f, re.I)
+           and not re.search(r"disk.?drive|insert.and.spinning", f, re.I) and os.path.getsize(os.path.join("musique", f)) > 50000)
+json.dump(l, open("musique/liste.json", "w"), ensure_ascii=False)
+print(f"Musique : {len(l)} morceau(x) de la release « music », lecture aléatoire.")
+PY
+if [ "$PULSE" = 1 ] && [ "$(python3 -c 'import json;print(len(json.load(open("musique/liste.json"))))')" -gt 0 ]; then MUSIQUE=fichiers
+else echo "Musique : aucun morceau → nappe douce de la page."; fi
 
 CHROME="$(node -e "console.log(require('playwright').chromium.executablePath())")"
 # jamais la bulle « Traduire cette page ? » à l'écran

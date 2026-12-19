@@ -303,13 +303,88 @@ def fiche(chemin, alertes, fil):
     print(f"  fiche du direct : {titre}")
 
 
+# ------------------------------------------------------------------ CYBERATTAQUES (dls-monitor intégré)
+# Organisations FRANÇAISES revendiquées par des gangs de rançongiciels (sites de fuite), via l'API publique
+# ransomware.live (celle de ton projet dls-monitor). Cache 30 min (l'API limite les appels).
+# Toujours présenté comme « revendication non confirmée par la victime » ; jamais un particulier ni l'outre-mer.
+CACHE_CYBER = "/tmp/cyber-fr.json"
+SECTEURS = {"manufacturing": "industrie", "healthcare": "santé", "health": "santé", "hospital": "santé",
+            "education": "éducation", "government": "administration", "public sector": "secteur public",
+            "construction": "BTP", "transportation": "transport", "logistics": "logistique",
+            "financial": "finance", "finance": "finance", "insurance": "assurance", "retail": "commerce",
+            "technology": "numérique", "information technology": "informatique", "legal": "juridique",
+            "agriculture": "agriculture", "food": "agroalimentaire", "energy": "énergie", "telecom": "télécoms",
+            "hospitality": "hôtellerie", "business services": "services aux entreprises", "consumer services": "services"}
+PARTICULIER = re.compile(r"^(dr\.?|docteur|ma[iî]tre|me|mr\.?|mme|m\.)\s", re.I)
+
+
+def _secteur(a):
+    a = (a or "").strip().lower()
+    if not a or a in ("not found", "unknown", "n/a"):
+        return ""
+    for k, v in SECTEURS.items():
+        if k in a:
+            return v
+    return ""
+
+
+def _date(v):
+    try:
+        return datetime.fromisoformat(str(v).strip().replace(" ", "T").replace("Z", "+00:00")[:26]).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def cyber():
+    try:
+        c = json.load(open(CACHE_CYBER, encoding="utf-8"))
+        if time.time() - c.get("t", 0) < 1800:
+            return c.get("d")
+    except (OSError, ValueError):
+        c = {}
+    brut = []
+    for url in ("https://api.ransomware.live/v2/countryvictims/FR", "https://api.ransomware.live/v2/recentvictims"):
+        try:
+            j = json.loads(get(url, timeout=25))
+            j = j if isinstance(j, list) else j.get("victims") or j.get("data") or []
+            brut += [v for v in j if isinstance(v, dict) and str(v.get("country") or "").upper() == "FR"]
+            if brut:
+                break
+        except Exception as e:  # noqa: BLE001
+            print(f"  cyber : {url.split('/v2/')[1]} indisponible ({e})")
+    if not brut:
+        return c.get("d")          # rien de neuf : on garde la dernière liste connue (ou rien)
+    maintenant, vus, vict = datetime.now(timezone.utc), set(), []
+    for v in brut:
+        nom = propre(v.get("victim") or v.get("post_title") or "")
+        quand = _date(v.get("discovered") or v.get("attackdate") or "")
+        if not nom or not quand or len(nom) > 70 or PARTICULIER.match(nom) or HORS.search(nom) or ".onion" in nom:
+            continue
+        if nom.lower() in vus:
+            continue
+        vus.add(nom.lower())
+        vict.append({"nom": nom, "groupe": propre(v.get("group") or v.get("group_name") or "").upper()[:24],
+                     "secteur": _secteur(v.get("activity")), "quand": quand.isoformat(),
+                     "jour": quand.strftime("%d/%m")})
+    vict.sort(key=lambda x: x["quand"], reverse=True)
+    n30 = sum(1 for x in vict if maintenant - _date(x["quand"]) <= timedelta(days=30))
+    recents = [x for x in vict if maintenant - _date(x["quand"]) <= timedelta(days=10)][:8]
+    d = {"victimes": recents, "n30": n30} if recents else None
+    try:
+        json.dump({"t": time.time(), "d": d}, open(CACHE_CYBER, "w", encoding="utf-8"), ensure_ascii=False)
+    except OSError:
+        pass
+    print(f"  cyber : {len(recents)} victime(s) française(s) revendiquée(s) ces 10 jours, {n30} en 30 jours")
+    return d
+
+
 def une_fois(fiche_path=None):
     cands = lire_flux()
     if not cands:
         print("  aucune dépêche lisible : data.json inchangé")
         return
     alertes, fil = rediger(cands)
-    data = {"maj": datetime.now(timezone.utc).isoformat(), "alertes": alertes, "fil": fil, "prochain": prochain()}
+    data = {"maj": datetime.now(timezone.utc).isoformat(), "alertes": alertes, "fil": fil, "prochain": prochain(), "cyber": cyber()}
     tmp = SORTIE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
