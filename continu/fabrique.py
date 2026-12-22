@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -116,7 +117,46 @@ def meta_desc(url):
 
 
 # ------------------------------------------------------------------ IA (Gemini puis Groq)
+def mode_payant():
+    """Secret GEMINI_PAYANTE présent (et IA_MODE ≠ gratuit) : SEULE cette clé Gemini facturée est utilisée."""
+    return bool(os.getenv("GEMINI_PAYANTE", "").strip()) and os.getenv("IA_MODE", "").strip().lower() != "gratuit"
+
+
 def ia(prompt):
+    if mode_payant():
+        os.environ["GEMINI_PAYANT"] = "1"
+        txt, src, refus = _gemini(prompt, os.environ["GEMINI_PAYANTE"].strip())
+        if txt or not refus:
+            return txt, (src + " (clé payante)") if src else src
+        print("::warning::Clé Gemini PAYANTE refusée par Google → retour aux API GRATUITES pour ce run. "
+              "Vérifie la facturation ou le secret GEMINI_PAYANTE.")
+        os.environ["GEMINI_PAYANT"] = "0"
+    return _ia_gratuite(prompt)
+
+
+def _gemini(prompt, k):
+    """→ (texte, source, clé_refusée)"""
+    refus = False
+    for modele in ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"):
+        try:
+            corps = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                                "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"}}).encode()
+            req = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{modele}:generateContent",
+                data=corps, headers={"Content-Type": "application/json", "x-goog-api-key": k, **UA})
+            with urllib.request.urlopen(req, timeout=240) as r:
+                j = json.load(r)
+            return j["candidates"][0]["content"]["parts"][0]["text"], f"Gemini {modele}", False
+        except urllib.error.HTTPError as e:
+            corps_err = e.read().decode("utf-8", "replace")[:300]
+            refus = refus or e.code in (401, 403) or bool(re.search(r"API.?key|API_KEY_INVALID|billing", corps_err, re.I))
+            print(f"  Gemini {modele} indisponible : HTTP {e.code} {corps_err[:100]}")
+        except Exception as e:  # noqa: BLE001
+            print(f"  Gemini {modele} indisponible : {str(e)[:100]}")
+    return None, None, refus
+
+
+def _ia_gratuite(prompt):
     k = os.getenv("GEMINI_API_KEY", "").strip()
     if k:
         for modele in ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"):

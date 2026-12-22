@@ -43,6 +43,8 @@ permissions:
   actions: write
 
 env:
+  GEMINI_PAYANTE: ${{ secrets.GEMINI_PAYANTE }}   # clé Gemini payante : si présente, seule clé IA utilisée
+  IA_MODE: ${{ vars.IA_MODE }}                      # « gratuit » = ignorer la clé payante
   CHAINE: ${{ startsWith(inputs.chaine, 'ar') && 'ar' || 'fr' }}
   PRIVACY: ${{ inputs.visibilite == 'non répertorié' && 'unlisted' || inputs.visibilite == 'privé' && 'private' || 'public' }}
 
