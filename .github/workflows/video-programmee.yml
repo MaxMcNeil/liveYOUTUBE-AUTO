@@ -41,6 +41,8 @@ permissions:
   actions: write
 
 env:
+  GEMINI_PAYANTE: ${{ secrets.GEMINI_PAYANTE }}   # clé Gemini payante : si présente, seule clé IA utilisée
+  IA_MODE: ${{ vars.IA_MODE }}                      # « gratuit » = ignorer la clé payante
   SOURCE: ${{ inputs.source || github.event.client_payload.source || 'Montage' }}
   OWNER: ${{ github.repository_owner }}
   TAG: ${{ github.event.client_payload.tag }}   # résultat précis du Montage (chaîne) ; vide = le dernier

@@ -12,6 +12,10 @@ on:
         options: ["fr — Le Journal du NON", "ar — Gulf think-tank"]
         default: "ar — Gulf think-tank"
 
+env:
+  GEMINI_PAYANTE: ${{ secrets.GEMINI_PAYANTE }}   # clé Gemini payante : si présente, seule clé IA utilisée
+  IA_MODE: ${{ vars.IA_MODE }}                      # « gratuit » = ignorer la clé payante
+
 jobs:
   list:
     runs-on: ubuntu-latest
