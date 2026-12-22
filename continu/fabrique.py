@@ -128,6 +128,12 @@ def ia(prompt):
         txt, src, refus = _gemini(prompt, os.environ["GEMINI_PAYANTE"].strip())
         if txt or not refus:
             return txt, (src + " (clé payante)") if src else src
+        try:
+            if os.environ.get("GITHUB_STEP_SUMMARY"):
+                with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as _f:
+                    _f.write("\n### ⚠️ Clé Gemini PAYANTE refusée par Google : ce lancement a tourné sur les API GRATUITES. Vérifie la facturation (console Google Cloud) ou le secret GEMINI_PAYANTE.\n")
+        except OSError:
+            pass
         print("::warning::Clé Gemini PAYANTE refusée par Google → retour aux API GRATUITES pour ce run. "
               "Vérifie la facturation ou le secret GEMINI_PAYANTE.")
         os.environ["GEMINI_PAYANT"] = "0"
