@@ -50,6 +50,11 @@ def arabe(t):
     return len(re.findall(r"[؀-ۿ]", t or "")) / max(1, len(lettres)) > 0.4
 
 
+# 🎙️ épisodes de podcast (fiche du Montage « **Podcast** : oui ») : playlist podcast de la chaîne FR (retrouvée par son nom,
+# émojis, ponctuation et casse ignorés). Changer de nom un jour : variable PLAYLIST_PODCAST_FR du dépôt.
+PLAYLIST_PODCAST_FR = "DOSSIERS CHAUDS : L'ACTUALITÉ SANS FILTRE | France • Belgique • Suisse • Québec"
+
+
 def fiche_texte(raw):
     """Fiche « Titre: / Langue: / Tags: / Description : » (Faceless, ou celle reconstruite depuis le plan du Montage)."""
     titre = (re.search(r"^Titre[ \t]*:[ \t]*(.*)$", raw, re.M | re.I) or [None, ""])[1].strip()
@@ -69,12 +74,15 @@ def fiche_plan(md):
     titre = (re.search(r"\*\*Titre conseillé\*\*[ \t]*:[ \t]*(.+)", yt) or [None, ""])[1].strip()
     tags = (re.search(r"\*\*Mots-clés YouTube\*\*[ \t]*:[ \t]*(.+)", yt) or [None, ""])[1].strip()
     langue = (re.search(r"\*\*Langue\*\*[ \t]*:[ \t]*(\w+)", yt) or [None, ""])[1].strip()
+    podcast = bool(re.search(r"\*\*Podcast\*\*[ \t]*:[ \t]*oui", yt, re.I))
     chap = (re.search(r"\*\*Chapitres\*\*[^\n]*\n```\n([\s\S]*?)```", yt) or [None, ""])[1].strip()
     corps = re.sub(r"\*\*Titre conseillé\*\*.*\n", "", yt).split("**Chapitres**")[0]
     corps = "\n".join(l for l in corps.split("\n") if not re.match(r"^\*\*[^*]+\*\*\s*:", l))
     corps = re.sub(r"\n{3,}", "\n\n", corps).strip()
     desc = corps + ("\n\n" + chap if chap else "")
-    return fiche_texte(f"Titre: {titre}\nLangue: {langue}\nTags: {tags}\nDescription :\n{desc}\n")
+    f = fiche_texte(f"Titre: {titre}\nLangue: {langue}\nTags: {tags}\nDescription :\n{desc}\n")
+    f["podcast"] = podcast
+    return f
 
 
 def source_montage():
@@ -321,6 +329,10 @@ def envoyer():
             break
         tags.append(t)
         total += len(t) + 2
+    if f.get("podcast"):        # 🎙️ épisode de podcast → sa playlist (chaîne FR), au lieu de la playlist des lives
+        A.PLAYLIST_FR = os.environ.get("PLAYLIST_PODCAST_FR") or PLAYLIST_PODCAST_FR
+        A._PL.clear()
+        print(f"🎙️ Épisode de podcast → playlist « {A.PLAYLIST_FR} »")
     vid = A.envoyer(str(P / f["video"]), {"titre": f["titre"], "description": f["description"], "tags_yt": tags}, quand)
     note = "pas de miniature dans le résultat"
     if f.get("miniature") and (P / f["miniature"]).exists():
