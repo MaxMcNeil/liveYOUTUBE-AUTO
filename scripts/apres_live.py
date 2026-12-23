@@ -442,6 +442,16 @@ def poster():
     except Exception:
         pass
     quand = dt.datetime.now(TZ) + dt.timedelta(minutes=max(15, int(os.environ.get("DANS_MIN") or 60)))
+    # 23/12/2026 : un workflow fini tard le soir programmait le 🐑 à 01:19 (heure de Riyad) — personne ne regarde, le Short
+    # est enterré avant le réveil du public. Nuit du public (23:30 → 07:00, heure de la chaîne : Riyad / Paris) → le Short
+    # part au réveil (07:00 Riyad ; 07:30 Paris), toujours avant le direct du matin ou du soir.
+    nuit = quand.hour * 60 + quand.minute
+    if nuit >= 23 * 60 + 30 or nuit < 7 * 60:
+        matin = quand.replace(hour=7, minute=0 if AR else 30, second=0, microsecond=0)
+        if matin < quand:
+            matin += dt.timedelta(days=1)
+        print(f"🌙 {quand:%d/%m %H:%M} tombe en pleine nuit pour le public ({'Riyad' if AR else 'Paris'}) → décalé au réveil : {matin:%d/%m %H:%M}")
+        quand = matin
     vid = envoyer(f, {"titre": os.environ.get("TITRE") or ("🐑" if AR else "🐑 Ce soir en direct"), "description": desc, "tags_yt": tags}, quand)
     resume(f"### 🐑 Short d'avant-live programmé : {JOURS[quand.weekday()]} {quand:%d/%m %H:%M} ({'Riyad' if AR else 'Paris'})",
            f"https://youtu.be/{vid}")
