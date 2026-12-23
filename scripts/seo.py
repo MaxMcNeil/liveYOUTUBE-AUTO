@@ -1,4 +1,5 @@
-"""RÉFÉRENCEMENT YOUTUBE COMMUN À TOUS LES WORKFLOWS (règle du 23/12/2026, pour Claude et tous les WF).
+"""(Copie identique dans liveYOUTUBE-AUTO/scripts, Push-overlay/scripts/lib et OSINT-teleprompter-/src : garder les 3 pareilles.)
+RÉFÉRENCEMENT YOUTUBE COMMUN À TOUS LES WORKFLOWS (règle du 23/12/2026, pour Claude et tous les WF).
 
 Appliqué au dernier moment, juste avant l'envoi à YouTube (Shorts, Premières, posts 🐑, directs programmés, fiches à
 coller) — quel que soit le workflow qui a écrit la fiche :
@@ -218,7 +219,15 @@ def fiche(chemin: str, chaine: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) >= 4 and sys.argv[1] == "fiche":
+    if len(sys.argv) >= 2 and sys.argv[1] == "json":   # pour les workflows Node : {"titre","description","tags","chaine"} sur stdin
+        import json
+        try:
+            j = json.load(sys.stdin)
+            d, t, n = optimiser(j.get("titre", ""), j.get("description", ""), j.get("tags", []), j.get("chaine", "fr"))
+            print(json.dumps({"description": d, "tags": t, "notes": n}, ensure_ascii=False))
+        except Exception as e:  # noqa: BLE001
+            print(json.dumps({"erreur": str(e)}))
+    elif len(sys.argv) >= 4 and sys.argv[1] == "fiche":
         try:
             fiche(sys.argv[2], sys.argv[3])
         except Exception as e:  # noqa: BLE001
