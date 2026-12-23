@@ -22,7 +22,7 @@ on:
       source:
         description: "Quelle vidéo (le DERNIER résultat de…)"
         type: choice
-        options: ["Montage LV final", "Faceless live arabic"]
+        options: ["Montage LV final", "Faceless live arabic", "Build Video"]
         default: "Montage LV final"
       faire:
         description: "Quoi lancer"
@@ -46,6 +46,8 @@ env:
   SOURCE: ${{ inputs.source || github.event.client_payload.source || 'Montage' }}
   OWNER: ${{ github.repository_owner }}
   TAG: ${{ github.event.client_payload.tag }}   # résultat précis du Montage (chaîne) ; vide = le dernier
+  DEPOT: ${{ github.event.client_payload.depot }}         # Build Video : dépôt de la vidéo (Push-overlay)
+  FICHIER: ${{ github.event.client_payload.fichier }}     # Build Video : nom exact de la vidéo dans la release « renders »
 
 jobs:
   direct:
