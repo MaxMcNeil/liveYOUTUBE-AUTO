@@ -193,6 +193,15 @@ def creneaux_shorts(n, pris, apres, par_jour=2):
 
 
 def envoyer(fichier, meta, quand):
+    # référencement commun (seo.py) : mots internes retirés, 3 villes du pays du sujet, limites YouTube, chapitres valides
+    try:
+        import seo
+        d_, t_, n_ = seo.optimiser(meta.get("titre", ""), meta.get("description", ""), meta.get("tags_yt", []), CH)
+        meta = {**meta, "description": d_, "tags_yt": t_}
+        if n_:
+            print("  référencement : " + " · ".join(n_))
+    except Exception as e:  # noqa: BLE001 - jamais bloquant
+        print(f"  référencement ignoré ({str(e)[:80]})")
     corps = {"snippet": {"title": meta["titre"][:100], "description": meta["description"][:4900], "tags": meta.get("tags_yt", [])[:30],
                          "categoryId": CATEGORIE, "defaultLanguage": CH, "defaultAudioLanguage": CH},
              "status": {"privacyStatus": "private", "publishAt": quand.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),

@@ -18,6 +18,8 @@ else
 fi
 # Autorisation Google refusée / expirée / changée : le direct PART QUAND MÊME (clé de flux), avec le titre réglé dans Studio
 export BROADCAST_ID_FILE="${BROADCAST_ID_FILE:-/tmp/broadcast_id_reglages}"
+# référencement commun (scripts/seo.py) sur une COPIE de la fiche : mots internes retirés, 3 villes du pays, chapitres
+cp "$META" /tmp/fiche_direct.txt 2>/dev/null && python3 scripts/seo.py fiche /tmp/fiche_direct.txt "$CHAINE" && META=/tmp/fiche_direct.txt || true
 if ! METADATA_FILE="$META" node create_broadcast_custom.js; then
   echo "::warning::Titre et description NON posés (autorisation Google refusée ou expirée — refais « Autorisation Google (une seule fois) » pour cette chaîne). Le direct part quand même, avec le titre réglé dans YouTube Studio."
 elif [ -s "$BROADCAST_ID_FILE" ]; then
