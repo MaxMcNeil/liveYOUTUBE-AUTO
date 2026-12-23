@@ -230,6 +230,20 @@ PLAYLIST_FR = os.environ.get("PLAYLIST_FR") or "FRANCE : LE POUVOIR TREMBLE !"
 _PL = {}
 
 
+PLAYLIST_PODCAST_FR = os.environ.get("PLAYLIST_PODCAST_FR") or "DOSSIERS CHAUDS : L'ACTUALITÉ SANS FILTRE | France • Belgique • Suisse • Québec"
+PLAYLIST_LIVES_FR = PLAYLIST_FR
+
+
+def _choisir_playlist(P, type_video):
+    """🎙️ Live PODCAST (script OSINT style « podcast », 23/12/2026) : le replay et les Premières vont dans la playlist podcast ;
+    les Shorts restent dans la playlist habituelle. Tout autre live : playlist habituelle."""
+    global PLAYLIST_FR
+    voulu = PLAYLIST_PODCAST_FR if (P.get("podcast") and type_video != "short") else PLAYLIST_LIVES_FR
+    if voulu != PLAYLIST_FR:
+        PLAYLIST_FR = voulu
+        _PL.clear()
+
+
 def _playlist_id():
     """Playlist FR retrouvée par son nom (pas d'identifiant à retenir ; émoji et casse ignorés)."""
     if "id" in _PL:
@@ -296,6 +310,15 @@ def chapitres_replay(P):
     """📑 CHAPITRES DU REPLAY (23/12/2026) : chapitres horodatés sur ta voix (Push-overlay depuis-script.mjs) + référencement
     commun (seo.py) posés sur la description du replay. Idempotent (rien n'est renvoyé si c'est déjà fait), jamais bloquant."""
     ch = P.get("chapitres_replay") or []
+    if P.get("podcast") and CH == "fr":        # 🎙️ live podcast : le replay rejoint la playlist podcast
+        try:
+            vid0 = (re.search(r"(?:youtu\.be/|v=|/live/)([\w-]{11})", P.get("replay") or "") or [None, None])[1]
+            if vid0:
+                _choisir_playlist(P, "replay")
+                regler(vid0)
+                print(f"🎙️ Live podcast : replay ajouté à la playlist « {PLAYLIST_FR} »")
+        except Exception as e:  # noqa: BLE001
+            print(f"::warning::replay du live podcast non ajouté à la playlist ({str(e)[:80]})")
     try:
         vid = (re.search(r"(?:youtu\.be/|v=|/live/)([\w-]{11})", P.get("replay") or "") or [None, None])[1]
         if not vid:
@@ -383,6 +406,7 @@ def programmer():
                     _LIEN_CH = ""
             desc = desc.replace("{LIEN}", _LIEN_CH) if _LIEN_CH else re.sub(r"(?m)^▶[^\n]*\{LIEN\}[^\n]*\n?", "", desc)
         desc = desc.replace("{LIEN}", P.get("replay") or "").strip()
+        _choisir_playlist(P, x["type"])
         try:
             vid = envoyer(f, {**x, "description": desc}, quand)
         except Exception as e:
