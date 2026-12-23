@@ -129,10 +129,31 @@ def source_faceless():
     return f, video, mini, vertical, f"Faceless live arabic — {video or 'version verticale seule'}"
 
 
+def source_build():
+    """Push-overlay « Build Video » : la vidéo montée (release « renders ») + sa fiche « <vidéo>.fiche.txt ». Verticale ≤ 3 min =
+    Short pour YouTube ; dans tous les cas elle est programmée comme une vidéo (jamais un direct)."""
+    repo = os.environ.get("DEPOT") or f"{OWNER}/Push-overlay"
+    tag = (os.environ.get("TAG") or "renders").strip()
+    rel = json.loads(gh("api", f"repos/{repo}/releases/tags/{tag}"))
+    noms = [a["name"] for a in rel["assets"]]
+    video = (os.environ.get("FICHIER") or "").strip()
+    if not video:                                           # lancement à la main : la dernière vidéo qui a une fiche
+        avec = [n for n in noms if n.endswith(".mp4") and n[:-4] + ".fiche.txt" in noms]
+        video = sorted(avec)[-1] if avec else ""
+    fiche = video[:-4] + ".fiche.txt" if video else ""
+    if not video or video not in noms or fiche not in noms:
+        raise RuntimeError(f"Build Video : vidéo ou fiche absente de la release « {tag} » ({video or 'aucune vidéo avec fiche'})")
+    sans = os.environ.get("SANS_VIDEO") == "1"
+    pats = ([video] if not sans else []) + [fiche]
+    gh("release", "download", tag, "--repo", repo, "--dir", str(P), "--clobber", *sum([["-p", x] for x in pats], []))
+    f = fiche_texte((P / fiche).read_text(encoding="utf-8"))
+    return f, video, None, False, f"Build Video — {video}"
+
+
 def preparer():
     P.mkdir(exist_ok=True)
     src = os.environ.get("SOURCE", "")
-    f, video, mini, vertical, origine = (source_faceless if "aceless" in src else source_montage)()
+    f, video, mini, vertical, origine = (source_faceless if "aceless" in src else source_build if "build" in src.lower() else source_montage)()
     if not f["titre"]:
         sys.exit(f"::error::Pas de titre dans la fiche ({origine}) : rien n'est envoyé (une vidéo sans titre ne sort jamais).")
     langue = f["langue"] or ("ar" if arabe(f["titre"]) else "fr")
