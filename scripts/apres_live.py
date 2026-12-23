@@ -292,6 +292,44 @@ def alerte_quota():
         print(f"(alerte non envoyée : {e})")
 
 
+def chapitres_replay(P):
+    """📑 CHAPITRES DU REPLAY (23/12/2026) : chapitres horodatés sur ta voix (Push-overlay depuis-script.mjs) + référencement
+    commun (seo.py) posés sur la description du replay. Idempotent (rien n'est renvoyé si c'est déjà fait), jamais bloquant."""
+    ch = P.get("chapitres_replay") or []
+    try:
+        vid = (re.search(r"(?:youtu\.be/|v=|/live/)([\w-]{11})", P.get("replay") or "") or [None, None])[1]
+        if not vid:
+            d = dernier_direct()
+            vid = d[0] if d else None
+        if not vid or len(ch) < 3:
+            print(f"Chapitres du replay : {'aucun replay trouvé' if not vid else 'moins de 3 chapitres retrouvés dans ta voix'} → rien à poser")
+            return
+        import seo
+        it = (api("GET", f"{API_D}/videos", params={"part": "snippet", "id": vid}).json().get("items") or [None])[0]
+        if not it:
+            print("Chapitres du replay : replay introuvable"); return
+        sn = it["snippet"]
+        desc = sn.get("description", "")
+        long = ch[-1]["t"] >= 3600
+        bloc = "\n".join(f"{seo._ts(int(c['t']), long)} {c['titre']}" for c in ch)
+        lignes = [l for l in desc.split("\n") if not seo.CHAP.match(l)]           # anciens chapitres retirés
+        k = next((i for i, l in enumerate(lignes) if not l.strip() and i > 0), len(lignes))
+        nouvelle = "\n".join(lignes[:k] + ["", bloc] + lignes[k:])
+        nouvelle, tags, notes = seo.optimiser(sn.get("title", ""), nouvelle, sn.get("tags", []), CH)
+        if nouvelle.strip() == desc.strip() and tags == sn.get("tags", []):
+            print("Chapitres du replay : déjà en place"); return
+        corps = {"id": vid, "snippet": {k_: sn[k_] for k_ in ("title", "categoryId", "defaultLanguage", "defaultAudioLanguage") if sn.get(k_)}}
+        corps["snippet"].update({"description": nouvelle[:4990], "tags": tags[:30]})
+        r = api("PUT", f"{API_D}/videos", params={"part": "snippet"}, json=corps)
+        if r.status_code == 200:
+            resume(f"### 📑 Replay : {len(ch)} chapitres horodatés ajoutés — https://youtu.be/{vid}", "```", bloc, "```")
+            print(f"Chapitres du replay posés ({' · '.join(notes)})")
+        else:
+            print(f"::warning::Chapitres du replay non posés (HTTP {r.status_code} : {r.text[:150]})")
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::Chapitres du replay non posés ({str(e)[:120]})")
+
+
 def programmer():
     global TOK
     TOK = jeton()
@@ -300,6 +338,7 @@ def programmer():
         fait = json.load(open("paquet/programme.json", encoding="utf-8"))
     except Exception:
         fait = {}
+    chapitres_replay(P)
     pris = deja_programmes()
     maintenant = dt.datetime.now(TZ)
     jours = (P.get("stats") or {}).get("jours") or []
