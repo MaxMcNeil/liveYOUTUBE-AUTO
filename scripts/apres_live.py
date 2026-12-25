@@ -482,6 +482,9 @@ def poster():
     """Short 🐑 d'AVANT-LIVE (post Communauté en vidéo) : envoyé en privé programmé, publication DANS L'HEURE qui suit la fin
     du workflow qui l'a fabriqué (DANS_MIN, 60 par défaut), quelles que soient les autres vidéos programmées."""
     global TOK
+    if CH == "ar":       # chaîne arabe : jamais de Short moutons (25/12/2026), seul le post Communauté est gardé
+        print("Chaîne arabe : Short moutons non publié (règle du 25/12/2026).")
+        return
     TOK = jeton()
     f = os.path.join("paquet", os.environ["FICHIER"])
     if not os.path.exists(f):
