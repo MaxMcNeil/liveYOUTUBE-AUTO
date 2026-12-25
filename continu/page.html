@@ -270,7 +270,7 @@ async function chiffre(c) {
   if (isFinite(num)) {
     const dec = (cible.split(/[,.]/)[1] || '').length, t0 = performance.now();
     const anim = now => { const k = Math.min(1, (now - t0) / 4000), e = 1 - Math.pow(1 - k, 3);
-      val.textContent = (num * e).toLocaleString('fr-FR', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + suffixe;
+      val.textContent = (num * e).toLocaleString('fr-FR', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: Math.abs(num * e) >= 10000 }) + suffixe;
       if (k < 1) requestAnimationFrame(anim); else val.textContent = cible + suffixe; };
     requestAnimationFrame(anim);
   } else val.textContent = cible + suffixe;

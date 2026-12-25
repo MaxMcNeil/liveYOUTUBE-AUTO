@@ -197,7 +197,11 @@ def envoyer(fichier, meta, quand):
     try:
         import seo
         d_, t_, n_ = seo.optimiser(meta.get("titre", ""), meta.get("description", ""), meta.get("tags_yt", []), CH)
-        meta = {**meta, "description": d_, "tags_yt": t_}
+        ti_ = seo.titre_pays(meta.get("titre", ""), d_, CH)          # Oman : « سلطنة عمان: » en tête du titre
+        if ti_ != meta.get("titre", ""):
+            n_ = list(n_) + [f"titre : « {ti_} »"]
+        _PL_PAYS["nom"] = seo.playlist_pays(ti_, d_, CH)              # chaîne arabe : playlist du pays traité
+        meta = {**meta, "titre": ti_, "description": d_, "tags_yt": t_}
         if n_:
             print("  référencement : " + " · ".join(n_))
     except Exception as e:  # noqa: BLE001 - jamais bloquant
@@ -228,6 +232,8 @@ def envoyer(fichier, meta, quand):
 #  • promotion payante : non   • contenu modifié / généré par IA : non   • chaîne FR : ajoutée à la playlist ci-dessous
 PLAYLIST_FR = os.environ.get("PLAYLIST_FR") or "FRANCE : LE POUVOIR TREMBLE !"
 _PL = {}
+_PL_PAYS = {"nom": ""}          # chaîne arabe : nom de la playlist du pays de la vidéo en cours (posé par envoyer)
+_PL_AR = {}                     # cache nom → identifiant
 
 
 PLAYLIST_PODCAST_FR = os.environ.get("PLAYLIST_PODCAST_FR") or "DOSSIERS CHAUDS : L'ACTUALITÉ SANS FILTRE | France • Belgique • Suisse • Québec"
@@ -264,6 +270,28 @@ def _playlist_id():
     return ""
 
 
+def _playlist_ar(nom):
+    """Playlist de la chaîne arabe retrouvée par son NOM (ponctuation, émojis et casse ignorés)."""
+    if not nom:
+        return ""
+    if nom in _PL_AR:
+        return _PL_AR[nom]
+    cle = lambda t: re.sub(r"[^\w]+", " ", (t or "").lower()).strip()
+    voulu, tok, _PL_AR[nom] = cle(nom), None, ""
+    for _ in range(10):
+        j = api("GET", f"{API_D}/playlists", params={"part": "snippet", "mine": "true", "maxResults": 50,
+                                                      **({"pageToken": tok} if tok else {})}).json()
+        for it in j.get("items", []):
+            if cle(it["snippet"]["title"]) == voulu:
+                _PL_AR[nom] = it["id"]
+                return it["id"]
+        tok = j.get("nextPageToken")
+        if not tok:
+            break
+    print(f"::warning::Playlist « {nom} » introuvable sur la chaîne arabe : vidéo publiée sans playlist.")
+    return ""
+
+
 def regler(vid):
     """Promotion payante = non, IA = non ; chaîne FR : dans la playlist. Jamais bloquant (avertissement seulement)."""
     if not vid:
@@ -285,6 +313,12 @@ def regler(vid):
                 r = api("POST", f"{API_D}/playlistItems", params={"part": "snippet"},
                         json={"snippet": {"playlistId": pl, "resourceId": {"kind": "youtube#video", "videoId": vid}}})
                 print(f"  + playlist « {PLAYLIST_FR} »" if r.status_code == 200 else f"::warning::{vid} : ajout à la playlist refusé (HTTP {r.status_code})")
+        if CH == "ar" and (pl := _playlist_ar(_PL_PAYS.get("nom", ""))):
+            deja = api("GET", f"{API_D}/playlistItems", params={"part": "id", "playlistId": pl, "videoId": vid}).json().get("items")
+            if not deja:
+                r = api("POST", f"{API_D}/playlistItems", params={"part": "snippet"},
+                        json={"snippet": {"playlistId": pl, "resourceId": {"kind": "youtube#video", "videoId": vid}}})
+                print(f"  + playlist « {_PL_PAYS['nom']} »" if r.status_code == 200 else f"::warning::{vid} : ajout à la playlist refusé (HTTP {r.status_code})")
     except Exception as e:  # noqa: BLE001
         print(f"::warning::{vid} : réglages (playlist / promotion / IA) non posés ({e})")
 
@@ -503,6 +537,13 @@ if __name__ == "__main__":
         sys.exit(0)
     if sys.argv[1] == "regler":                 # directs programmés : python3 scripts/apres_live.py regler <id>
         TOK = jeton()
+        if CH == "ar" and len(sys.argv) > 2:      # direct arabe : playlist du pays d'après son titre et sa description
+            try:
+                import seo
+                sn = (api("GET", f"{API_D}/videos", params={"part": "snippet", "id": sys.argv[2]}).json().get("items") or [{}])[0].get("snippet") or {}
+                _PL_PAYS["nom"] = seo.playlist_pays(sn.get("title", ""), sn.get("description", ""), CH)
+            except Exception as e:  # noqa: BLE001
+                print(f"  playlist du pays ignorée ({str(e)[:60]})")
         regler(sys.argv[2] if len(sys.argv) > 2 else "")
         sys.exit(0)
     {"attendre": attendre, "programmer": programmer, "poster": poster}[sys.argv[1]]()

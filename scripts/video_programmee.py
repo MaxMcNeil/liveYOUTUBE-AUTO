@@ -159,6 +159,11 @@ def preparer():
     langue = f["langue"] or ("ar" if arabe(f["titre"]) else "fr")
     if langue not in ("fr", "ar"):
         sys.exit(f"::error::Vidéo en « {langue} » : aucune chaîne YouTube reliée pour cette langue (seulement fr et ar). Rien n'est envoyé.")
+    try:                       # Oman : « سلطنة عمان: » en tête — même titre pour la Première ET le direct vertical
+        import seo
+        f["titre"] = seo.titre_pays(f["titre"], f.get("description", ""), langue)
+    except Exception as e:  # noqa: BLE001
+        print(f"  titre par pays ignoré ({str(e)[:60]})")
     f.update({"langue": langue, "video": video, "miniature": mini, "vertical": vertical, "origine": origine})
     json.dump(f, open(P / "fiche.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     with open(os.environ.get("GITHUB_ENV", "/dev/null"), "a") as e:
