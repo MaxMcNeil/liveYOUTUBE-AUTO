@@ -303,7 +303,7 @@ def ecrire_etat(e):
 
 
 def main():
-    manquants = [s for s in ("FB_PAGE_ID", "FB_PAGE_TOKEN", "IG_USER_ID") if not os.getenv(s)]
+    manquants = [s for s in ("FB_PAGE_ID", "FB_PAGE_TOKEN") if not os.getenv(s)]   # Instagram : facultatif
     tok = yt_token()
     moi = yt(tok, "channels", part="id", mine="true")["items"][0]["id"]
     vid = id_depuis(os.getenv("VIDEO", ""))
@@ -338,7 +338,10 @@ def main():
     except Exception as e:  # noqa: BLE001
         ok = False
         resume(f"::error title=Facebook::{str(e)[:300]}")
-    try:
+    if not os.getenv("IG_USER_ID"):
+        resume("Instagram non branché (facultatif) : Facebook seulement.")
+    else:
+      try:
         f, origine = teaser(v, "teaser")
         fait["instagram"] = instagram(f, texte_instagram(v))
         resume(f"✅ Instagram : Reel teaser ({origine}) — « lien en bio »")
@@ -348,7 +351,7 @@ def main():
                 resume("✅ Instagram : story")
             except Exception as e:  # noqa: BLE001
                 resume(f"::warning title=Story Instagram::{str(e)[:200]}")
-    except Exception as e:  # noqa: BLE001
+      except Exception as e:  # noqa: BLE001
         ok = False
         resume(f"::error title=Instagram::{str(e)[:300]}")
     if fait:

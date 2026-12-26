@@ -40,15 +40,15 @@ if not page:
     page = pages[int(input("Numéro de la page du Journal du NON : ")) - 1]
 ig = page.get("instagram_business_account") or {}
 if not ig.get("id"):
-    sys.exit(f"❌ La page « {page['name']} » n'a pas de compte Instagram professionnel relié : Instagram → Paramètres → "
-             "Type de compte → Professionnel, puis relie-le à la page (Espace Comptes Meta), et recommence.")
+    print(f"ℹ Pas de compte Instagram professionnel relié à « {page['name']} » : Facebook seulement (Instagram est facultatif).")
 dbg = get("debug_token", input_token=page["access_token"], access_token=f"{app}|{secret}").get("data", {})
 print(f"\n✓ Page : {page['name']} ({page['id']})")
-print(f"✓ Instagram : @{ig.get('username')} ({ig['id']})")
+if ig.get("id"):
+    print(f"✓ Instagram : @{ig.get('username')} ({ig['id']})")
 print("✓ Jeton de page : " + ("n'expire jamais" if not dbg.get("expires_at") else "expire — refais la manip dans 60 jours"))
-manque = {"pages_manage_posts", "instagram_content_publish"} - set(dbg.get("scopes", []))
+manque = ({"pages_manage_posts"} | ({"instagram_content_publish"} if ig.get("id") else set())) - set(dbg.get("scopes", []))
 if manque:
     sys.exit(f"❌ Autorisations manquantes dans le jeton : {', '.join(sorted(manque))} — ajoute-les dans l'Explorateur et recommence.")
-for nom, val in (("FB_PAGE_ID", page["id"]), ("FB_PAGE_TOKEN", page["access_token"]), ("IG_USER_ID", ig["id"])):
+for nom, val in (("FB_PAGE_ID", page["id"]), ("FB_PAGE_TOKEN", page["access_token"])) + ((("IG_USER_ID", ig["id"]),) if ig.get("id") else ()):
     subprocess.run(["gh", "secret", "set", nom, "-R", DEPOT, "-b", val], check=True)
 print(f"\n✅ Secrets rangés dans {DEPOT}. Dernière étape : lance « Réseaux sociaux — installer le relais » (une seule fois).")
