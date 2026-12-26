@@ -1,0 +1,65 @@
+name: Réseaux sociaux — chaque vidéo YouTube FR aussi sur Facebook + Instagram
+
+# TOUT PART TOUT SEUL, sans cron GitHub : le relais Cloudflare (installé une fois avec « Réseaux sociaux — installer le
+# relais ») lance ce workflow dès qu'une vidéo devient publique sur la chaîne FR : direct, Short, Première, podcast,
+# commentaire, upload à la main… Le but : ramener les vues et la durée de visionnage sur YouTube.
+#   📘 Facebook  : post avec LIEN CLIQUABLE vers YouTube + accroche + hashtags (tirés du titre et de la description YouTube).
+#   📸 Instagram : Reel TEASER (15 s du début, ou la miniature animée si YouTube refuse le téléchargement) avec
+#                  « LA SUITE SUR YOUTUBE · LIEN EN BIO » ; direct / Première à venir → aussi en story.
+# Jamais deux fois la même vidéo · une ancienne vidéo seulement modifiée n'est jamais republiée · chaîne arabe jamais concernée.
+# À la main : Run workflow (lien vide = la dernière vidéo de la chaîne ; « forcer » = republier même si déjà fait).
+on:
+  repository_dispatch:
+    types: [reseaux-sociaux]
+  workflow_dispatch:
+    inputs:
+      lien:
+        description: "Lien YouTube de la vidéo (vide = la dernière vidéo publiée sur la chaîne FR)"
+        required: false
+        default: ""
+      forcer:
+        description: "Republier même si déjà publiée (ou si elle date de plus de 48 h)"
+        type: choice
+        options: ["non", "oui"]
+        default: "non"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reseaux-sociaux
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Outils
+        run: |
+          pip install -q requests pillow "yt-dlp[default]"
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
+          fc-list | grep -qi "Noto Sans" || sudo apt-get install -y -qq --no-install-recommends fonts-noto-core >/dev/null 2>&1 || true
+      - name: Publier sur Facebook + Instagram
+        env:
+          VIDEO: ${{ github.event.client_payload.video_id || inputs.lien }}
+          FORCER: ${{ inputs.forcer }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          META_API_VERSION: ${{ vars.META_API_VERSION }}
+        run: python scripts/reseaux_sociaux.py
+      - name: Mémoriser (jamais deux fois la même vidéo)
+        if: always()
+        run: |
+          git diff --quiet -- social/publies.json 2>/dev/null && [ -z "$(git status --porcelain social/publies.json)" ] && exit 0
+          git config user.name "reseaux-sociaux"; git config user.email "actions@users.noreply.github.com"
+          git add social/publies.json && git commit -qm "Réseaux sociaux : vidéo publiée sur Facebook/Instagram"
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep $((i * 5)); done
