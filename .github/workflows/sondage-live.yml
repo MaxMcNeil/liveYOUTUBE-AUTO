@@ -1,0 +1,57 @@
+name: 📊 Sondage du live (lancé par le Prompteur)
+
+# LE VRAI SONDAGE YOUTUBE, DANS LE CHAT DU DIRECT EN COURS — aucun cron.
+#   L'appli Prompteur lance ce workflow toute seule :
+#     - « ouvrir » quand tu touches « 📊 Lancer » sur un sujet du script (ligne « ▶ 📊 Question ? | Réponse A | Réponse B ») ;
+#     - « fermer » quand tu passes au sujet suivant, à la CLÔTURE, ou par un appui long sur le bandeau 📊.
+#   À la main (secours) : Run workflow → action, question, réponses séparées par « | ».
+# Rien n'est ajouté à ta vidéo : OBS, l'image et le micro ne sont jamais touchés.
+# Autorisation : la même que tous les autres workflows (rien à refaire). Jamais deux sondages à la fois, jamais de doublon.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "ouvrir = publier le sondage (ferme d'abord le précédent) · fermer = fermer le sondage en cours"
+        type: choice
+        options: [ouvrir, fermer]
+        default: ouvrir
+      question:
+        description: "Question (100 caractères max, 45 conseillé) — seulement pour « ouvrir »"
+        required: false
+        default: ""
+      reponses:
+        description: "2 à 4 réponses séparées par « | » (ex. : Oui, tout de suite | Non | Le système) — seulement pour « ouvrir »"
+        required: false
+        default: ""
+      chaine:
+        description: "Chaîne (Le Journal du NON pour l'instant)"
+        type: choice
+        options: [fr]
+        default: fr
+
+permissions:
+  contents: read
+
+# une seule exécution à la fois par chaîne : les ordres du Prompteur passent dans l'ordre (fermer puis ouvrir)
+concurrency:
+  group: sondage-live-${{ inputs.chaine || 'fr' }}
+  cancel-in-progress: false
+
+jobs:
+  sondage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CHAINE: ${{ inputs.chaine || 'fr' }}
+      ACTION: ${{ inputs.action }}
+      QUESTION: ${{ inputs.question }}
+      OPTIONS: ${{ inputs.reponses }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q requests
+      - name: ${{ inputs.action == 'fermer' && 'Fermer le sondage en cours' || 'Publier le sondage dans le chat du direct' }}
+        run: python3 scripts/sondage_live.py
