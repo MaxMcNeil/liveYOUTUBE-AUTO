@@ -362,6 +362,13 @@ def envoyer():
     vid = A.envoyer(str(P / f["video"]), {"titre": f["titre"], "description": f["description"], "tags_yt": tags}, quand)
     note = "pas de miniature dans le résultat"
     if f.get("miniature") and (P / f["miniature"]).exists():
+        try:   # 🖼️ jury expert (CTR téléphone, tes règles) : remplace une miniature ratée avant qu'elle parte — jamais bloquant
+            import miniature_expert
+            jury = miniature_expert.meilleure(P / f["miniature"], f["titre"], ar=f.get("langue") == "ar")
+        except Exception as e:  # noqa: BLE001
+            jury = f"jury miniature indisponible ({str(e)[:80]})"
+        print(f"   {jury}")
+        resume(f"- {jury}")
         r = A.requests.post(f"{A.UP}/thumbnails/set", params={"videoId": vid},
                             headers={"Authorization": f"Bearer {A.TOK}", "Content-Type": "image/jpeg"},
                             data=(P / f["miniature"]).read_bytes(), timeout=120)

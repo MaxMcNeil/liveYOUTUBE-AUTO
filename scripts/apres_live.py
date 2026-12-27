@@ -455,6 +455,13 @@ def programmer():
         json.dump(fait, open("paquet/programme.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         note = ""
         if x.get("miniature") and os.path.exists(f"paquet/{x['miniature']}"):
+            if x.get("type") == "reportage":   # 🖼️ jury expert : une miniature de reportage ratée est remplacée avant l'envoi
+                try:
+                    import miniature_expert
+                    jury = miniature_expert.meilleure(f"paquet/{x['miniature']}", x["titre"], ar=bool(AR))
+                except Exception as e:  # noqa: BLE001
+                    jury = f"jury miniature indisponible ({str(e)[:80]})"
+                print(f"   {jury}")
             r = requests.post(f"{UP}/thumbnails/set", params={"videoId": vid}, headers={"Authorization": f"Bearer {TOK}", "Content-Type": "image/jpeg"},
                               data=open(f"paquet/{x['miniature']}", "rb").read(), timeout=120)
             note = "miniature ✓" if r.status_code == 200 else f"miniature refusée ({r.status_code})"
