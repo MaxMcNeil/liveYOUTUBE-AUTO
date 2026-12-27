@@ -4,8 +4,8 @@ name: 🔴 Direct OBS programmé (annonce YouTube avant le live)
 # Crée l'annonce du direct sur la chaîne, AVANT que tu ne lances OBS :
 #   - page « À venir » + notification aux abonnés (cloche), visible sur la chaîne et dans les flux
 #   - le bon TITRE, la DESCRIPTION complète (chapitres, sources, tags), la MINIATURE avec ton visage, catégorie, langue
-#   - rattachée à ta clé de flux : quand tu cliques « Start Streaming » dans OBS, C'EST CE DIRECT qui démarre
-#     (démarrage automatique — même si tu commences plus tôt ou plus tard que l'heure annoncée)
+#   - OBS connecté au compte YouTube : dans OBS, Manage Broadcast → Select Existing Broadcast → cette annonce
+#     (jamais « Create Broadcast » : ça ferait un 2e direct vide). Aucun autre direct ni flux n'est touché.
 # Relancé pour le même titre : pas de doublon, l'annonce existante est reprise (miniature et fiche reposées).
 on:
   workflow_dispatch:
@@ -99,13 +99,12 @@ jobs:
               .catch((e) => console.log("Vérification des annonces impossible :", e.message));
           '
 
-      - name: Créer l'annonce du direct, la rattacher à ta clé de flux OBS, poser miniature et fiche
+      - name: Créer l'annonce du direct (page À venir), poser miniature et fiche
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-          YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
-          YOUTUBE_STREAM_ID: ${{ secrets.YOUTUBE_STREAM_ID }}
+          SANS_FLUX: "1"      # OBS connecté au compte YouTube : OBS choisit l'annonce et la rattache lui-même
           METADATA_FILE: Prerecorded_lives/input_METADATA_obs.txt
           PRIVACY: public
           CATEGORIE_YT: "25"
@@ -117,6 +116,6 @@ jobs:
             echo "### 🔴 Direct annoncé pour le $HEURE_PARIS (heure de Paris)"
             echo ""
             [ -n "$ID" ] && echo "- page du direct : https://youtu.be/$ID"
-            echo "- rattaché à ta clé de flux : clique « Start Streaming » dans OBS, ce direct démarre tout seul (même plus tôt ou plus tard)"
+            echo "- dans OBS : Manage Broadcast → Select Existing Broadcast → cette annonce → Select broadcast and start streaming"
             echo "- titre, description, miniature, catégorie Actualités et politique : posés"
           } >> "$GITHUB_STEP_SUMMARY"

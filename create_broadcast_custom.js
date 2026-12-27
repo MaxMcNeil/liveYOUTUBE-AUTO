@@ -80,7 +80,10 @@ async function main() {
     return;
   }
 
-  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !GOOGLE_REFRESH_TOKEN || (!YOUTUBE_STREAM_ID && !YOUTUBE_STREAM_KEY)) {
+  // SANS_FLUX=1 (direct lancé depuis OBS connecté au compte YouTube) : l'annonce n'est rattachée à AUCUN flux — OBS la choisit
+  // (Manage Broadcast → Select Existing Broadcast) et la rattache lui-même ; aucun autre direct n'est touché
+  const SANS_FLUX = process.env.SANS_FLUX === '1';
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !GOOGLE_REFRESH_TOKEN || (!SANS_FLUX && !YOUTUBE_STREAM_ID && !YOUTUBE_STREAM_KEY)) {
     console.log('Titre renseigné, mais automatisation Google non configurée (secrets absents) — étape ignorée.');
     return;
   }
@@ -101,7 +104,7 @@ async function main() {
   // autorisation. Sinon le titre serait posé sur une chaîne et la vidéo partirait sur une autre (ou resterait sans
   // titre) sans que rien ne le signale. L'identifiant du flux est retrouvé à partir de la clé : le secret
   // YOUTUBE_STREAM_ID devient facultatif, et un identifiant périmé est corrigé tout seul.
-  if (YOUTUBE_STREAM_KEY) {
+  if (YOUTUBE_STREAM_KEY && !SANS_FLUX) {
     const items = [];
     let pageToken;
     do {
@@ -131,7 +134,9 @@ async function main() {
   // live à la place du nouveau.
   // Programmer un direct : on ne touche à AUCUN autre direct (un direct en cours continue) ; seul l'ancien direct
   // programmé de cette chaîne (PREV_ID) est supprimé, s'il n'a pas encore commencé.
-  if (SCHEDULED_AT) {
+  if (SANS_FLUX) {
+    // rien à nettoyer : aucun flux n'est concerné
+  } else if (SCHEDULED_AT) {
     if (PREV_ID) {
       try {
         const { data: prev } = await youtube.liveBroadcasts.list({ part: ['id', 'status'], id: [PREV_ID] });
@@ -186,8 +191,10 @@ async function main() {
       const { data: r } = await youtube.liveBroadcasts.list({ part: ['id', 'status'], id: [REUSE_ID] });
       const st = r.items?.[0]?.status?.lifeCycleStatus;
       if (st && ['created', 'ready'].includes(st)) {
-        await youtube.liveBroadcasts.bind({ id: REUSE_ID, part: ['id'], streamId: YOUTUBE_STREAM_ID });
-        console.log(`Direct programmé ${REUSE_ID} rattaché au flux : il démarre avec la diffusion.`);
+        if (!SANS_FLUX) {
+          await youtube.liveBroadcasts.bind({ id: REUSE_ID, part: ['id'], streamId: YOUTUBE_STREAM_ID });
+          console.log(`Direct programmé ${REUSE_ID} rattaché au flux : il démarre avec la diffusion.`);
+        } else console.log(`Direct programmé ${REUSE_ID} repris (OBS le choisira dans Manage Broadcast).`);
         if (ID_FILE) fs.writeFileSync(ID_FILE, REUSE_ID);
         await poserMiniature(youtube, REUSE_ID);
         await habiller(youtube, REUSE_ID);
@@ -224,13 +231,16 @@ async function main() {
 
   console.log(`Broadcast créé : ${broadcast.id}`);
 
-  await youtube.liveBroadcasts.bind({
-    id: broadcast.id,
-    part: ['id'],
-    streamId: YOUTUBE_STREAM_ID,
-  });
-
-  console.log(`Broadcast ${broadcast.id} lié au flux persistant ${YOUTUBE_STREAM_ID}.`);
+  if (SANS_FLUX) {
+    console.log(`Broadcast ${broadcast.id} créé sans flux : à choisir dans OBS (Manage Broadcast → Select Existing Broadcast).`);
+  } else {
+    await youtube.liveBroadcasts.bind({
+      id: broadcast.id,
+      part: ['id'],
+      streamId: YOUTUBE_STREAM_ID,
+    });
+    console.log(`Broadcast ${broadcast.id} lié au flux persistant ${YOUTUBE_STREAM_ID}.`);
+  }
   if (ID_FILE) fs.writeFileSync(ID_FILE, broadcast.id);
   await poserMiniature(youtube, broadcast.id);
   await habiller(youtube, broadcast.id);
