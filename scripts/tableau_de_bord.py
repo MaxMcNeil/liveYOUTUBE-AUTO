@@ -179,7 +179,9 @@ def main():
         for v in j.get("items", []):
             infos[v["id"]] = {"titre": v["snippet"]["title"], "date": v["snippet"]["publishedAt"][:10],
                               "duree": iso_duree(v["contentDetails"].get("duration")),
-                              "live": "liveStreamingDetails" in v, "description": v["snippet"].get("description", "")}
+                              "live": "liveStreamingDetails" in v, "description": v["snippet"].get("description", ""),
+                              "publie": v["snippet"]["publishedAt"],
+                              "debut_live": (v.get("liveStreamingDetails") or {}).get("actualStartTime", "")}
 
     # ------------------------------------------------ chaîne : période vs période précédente
     M = "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost"
@@ -360,6 +362,50 @@ def main():
         best = sorted(moy_jour, key=moy_jour.get, reverse=True)
         C.append(f"📅 Jours où ton public regarde le plus : {JOURS_FR[best[0]]} et {JOURS_FR[best[1]]} ; le moins : {JOURS_FR[best[-1]]} "
                  "→ garde tes directs et vidéos les plus forts pour ces jours-là.")
+    # ------------------------------------------------ HEURES DE PUBLICATION (27/12/2026) : à quelle heure publier, par type
+    # Chaque vidéo de la période est rangée à l'heure où elle est sortie (début réel pour un direct), dans le fuseau du public
+    # (Paris, ou Riyad si le Golfe fait plus de la moitié des vues). Score = ses vues ÷ la médiane des vues de son type (Shorts,
+    # directs, vidéos) : ×2 = deux fois plus que d'habitude. Heures avec au moins 2 vidéos ; vidéos de moins de 2 jours ignorées.
+    heures = {}
+    try:
+        from zoneinfo import ZoneInfo
+        import statistics
+        golfe = pays and sum(p_["views"] for p_ in pays if p_["country"] in GCC) > 0.5 * tot_v
+        tz = ZoneInfo("Asia/Riyadh" if golfe else "Europe/Paris")
+        zone = "heure du Golfe" if golfe else "heure de Paris"
+        limite = dt.datetime.combine(fin - dt.timedelta(days=1), dt.time(), tzinfo=dt.timezone.utc)
+        types = {"Shorts": lambda v: not v.get("live") and 0 < (v.get("duree") or 0) <= 180,
+                 "directs": lambda v: v.get("live"),
+                 "vidéos": lambda v: not v.get("live") and (v.get("duree") or 0) > 180}
+        for nom_t, f in types.items():
+            pts = []
+            for v in vids:
+                q = v.get("debut_live") or v.get("publie") or ""
+                if not q or not f(v) or not v.get("views"):
+                    continue
+                t_ = dt.datetime.fromisoformat(q.replace("Z", "+00:00"))
+                if t_ >= limite:
+                    continue
+                pts.append((t_.astimezone(tz).hour, v["views"]))
+            if len(pts) < 4:
+                continue
+            med = statistics.median(x for _, x in pts) or 1
+            par_h = {}
+            for hh, x in pts:
+                par_h.setdefault(hh, []).append(x / med)
+            tab = {hh: (statistics.median(xs), len(xs)) for hh, xs in par_h.items() if len(xs) >= 2}
+            heures[nom_t] = {"zone": zone, "par_heure": {str(k): {"score": round(v_[0], 2), "n": v_[1]} for k, v_ in sorted(tab.items())},
+                             "toutes": {str(k): len(v_) for k, v_ in sorted(par_h.items())}}
+            if len(tab) >= 2:
+                tri = sorted(tab, key=lambda k: tab[k][0], reverse=True)
+                bons = " et ".join(f"{k} h (×{tab[k][0]:.1f}, {tab[k][1]} {nom_t.lower()})" for k in tri[:2])
+                faible = f" ; la plus faible {tri[-1]} h (×{tab[tri[-1]][0]:.1f})" if len(tri) >= 3 else ""
+                C.append(f"🕐 {nom_t} : meilleures heures de sortie {bons}{faible} — {zone}, sur {len(pts)} {nom_t.lower()} de la période.")
+            else:
+                C.append(f"🕐 {nom_t} : pas encore assez de sorties à des heures différentes pour comparer ({len(pts)} sur la période) — "
+                         "varie les heures pour que le tableau apprenne.")
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::heures de publication non analysées ({str(e)[:120]})")
     if argent:
         R = argent["total"].get("estimatedRevenue") or 0
         R0 = argent["precedent"].get("estimatedRevenue") or 0
@@ -392,7 +438,7 @@ def main():
         print(f"::warning::coûts de production non calculés ({str(e)[:120]})")
     REV = (argent.get("total") or {}).get("estimatedRevenue") if argent else None
     data = {"chaine": nom, "abonnes": abonnes, "periode": [D(debut), D(fin)], "precedente": [D(debut0), D(fin0)],
-            "totaux": t, "totaux_precedents": t0, "videos": vids, "retention": ret, "sources": src, "constats": C, "pays": pays, "jours": moy_jour, "argent": argent, "couts": couts}
+            "totaux": t, "totaux_precedents": t0, "videos": vids, "retention": ret, "sources": src, "constats": C, "pays": pays, "jours": moy_jour, "heures": heures, "argent": argent, "couts": couts}
     json.dump(data, open("tableau.json", "w"), ensure_ascii=False, indent=1)
 
     # ------------------------------------------------ résumé du run (lisible dans l'appli GitHub)
