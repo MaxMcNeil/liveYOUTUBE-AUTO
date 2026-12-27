@@ -1,0 +1,122 @@
+name: 🔴 Direct OBS programmé (annonce YouTube avant le live)
+
+# Lancé TOUT SEUL par OSINT-teleprompter (fin du run, chaîne FR, mode live) — rien à faire à la main.
+# Crée l'annonce du direct sur la chaîne, AVANT que tu ne lances OBS :
+#   - page « À venir » + notification aux abonnés (cloche), visible sur la chaîne et dans les flux
+#   - le bon TITRE, la DESCRIPTION complète (chapitres, sources, tags), la MINIATURE avec ton visage, catégorie, langue
+#   - rattachée à ta clé de flux : quand tu cliques « Start Streaming » dans OBS, C'EST CE DIRECT qui démarre
+#     (démarrage automatique — même si tu commences plus tôt ou plus tard que l'heure annoncée)
+# Relancé pour le même titre : pas de doublon, l'annonce existante est reprise (miniature et fiche reposées).
+on:
+  workflow_dispatch:
+    inputs:
+      depot:
+        description: "Dépôt qui contient le paquet (release)"
+        default: "MaxMcNeil/OSINT-teleprompter-"
+      tag:
+        description: "Release du paquet (description.txt + miniature.jpg)"
+        required: true
+      quand:
+        description: "Heure du direct (heure de Paris, ex. 21:30) — vide = dans environ 1 h 15"
+        default: ""
+
+concurrency:
+  group: direct-obs-fr
+  cancel-in-progress: false
+
+jobs:
+  annonce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --silent
+
+      - name: Fiche du direct (titre, description, tags) + miniature, depuis le paquet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ inputs.depot }}
+          TAG: ${{ inputs.tag }}
+          QUAND: ${{ inputs.quand }}
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d)
+          gh release download "$TAG" -R "$DEPOT" -p description.txt -D "$T"
+          gh release download "$TAG" -R "$DEPOT" -p miniature.jpg -D "$T" || echo "::warning::pas de miniature.jpg dans le paquet : celle de YouTube sera gardée"
+          mkdir -p Prerecorded_lives
+          python3 - "$T/description.txt" <<'EOF'
+          import re, sys
+          L = open(sys.argv[1], encoding="utf-8").read().replace("\r", "").split("\n")
+          L = [l for l in L if not l.startswith("===")]
+          while L and not L[0].strip():
+              L.pop(0)
+          titre = re.sub(r"[<>]", "", L[0]).strip()[:100]
+          corps = "\n".join(L[1:]).strip()
+          # ligne de tags (virgules latines, sans #) : sert de mots-clés YouTube, reste aussi dans la description
+          tags = next((l for l in reversed(corps.split("\n")) if l.count(",") >= 5 and not l.startswith("#")
+                       and not re.match(r"(?i)(sources?|avertissement)\b", l)), "")
+          open("Prerecorded_lives/input_METADATA_obs.txt", "w", encoding="utf-8").write(
+              f"Titre: {titre}\nTags: {tags}\nLangue: fr\nDescription: {corps}\n")
+          print("Titre :", titre)
+          EOF
+          [ -f "$T/miniature.jpg" ] && cp "$T/miniature.jpg" Prerecorded_lives/input_METADATA_miniature.jpg || true
+          # heure annoncée (Paris) : celle donnée, sinon ~1 h 15 après maintenant (au quart d'heure)
+          python3 - <<'EOF' >> "$GITHUB_ENV"
+          import datetime as dt, os, re
+          from zoneinfo import ZoneInfo
+          tz = ZoneInfo("Europe/Paris"); now = dt.datetime.now(tz)
+          q = (os.environ.get("QUAND") or "").strip()
+          m = re.match(r"^(\d{1,2})[:hH](\d{2})?$", q)
+          if m:
+              t = now.replace(hour=int(m.group(1)), minute=int(m.group(2) or 0), second=0, microsecond=0)
+              if t < now - dt.timedelta(minutes=5):
+                  t += dt.timedelta(days=1)
+          else:
+              t = now + dt.timedelta(minutes=75)
+              t = t.replace(minute=(t.minute // 15) * 15, second=0, microsecond=0)
+          print(f"SCHEDULED_AT={t.astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}")
+          print(f"HEURE_PARIS={t:%d/%m à %H:%M}")
+          EOF
+
+      - name: Annonce déjà créée pour ce titre ? (pas de doublon)
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: |
+          node -e '
+            const { google } = require("googleapis"); const fs = require("fs");
+            const t = (fs.readFileSync("Prerecorded_lives/input_METADATA_obs.txt", "utf8").match(/^Titre: (.*)$/m) || [])[1] || "";
+            const norm = (x) => (x || "").replace(/[<>]/g, "").slice(0, 100).toLowerCase().split(/\s+/).join(" ");
+            const o = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET);
+            o.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN });
+            google.youtube({ version: "v3", auth: o }).liveBroadcasts.list({ part: ["id", "snippet"], broadcastStatus: "upcoming", broadcastType: "all", maxResults: 50 })
+              .then(({ data }) => { const b = (data.items || []).find((x) => norm(x.snippet.title) === norm(t));
+                if (b) { console.log("Annonce existante reprise :", b.id); fs.appendFileSync(process.env.GITHUB_ENV, `REUSE_ID=${b.id}\n`); } })
+              .catch((e) => console.log("Vérification des annonces impossible :", e.message));
+          '
+
+      - name: Créer l'annonce du direct, la rattacher à ta clé de flux OBS, poser miniature et fiche
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
+          YOUTUBE_STREAM_ID: ${{ secrets.YOUTUBE_STREAM_ID }}
+          METADATA_FILE: Prerecorded_lives/input_METADATA_obs.txt
+          PRIVACY: public
+          CATEGORIE_YT: "25"
+          BROADCAST_ID_FILE: broadcast_id.txt
+        run: |
+          node create_broadcast_custom.js
+          ID=$(cat broadcast_id.txt 2>/dev/null || true)
+          {
+            echo "### 🔴 Direct annoncé pour le $HEURE_PARIS (heure de Paris)"
+            echo ""
+            [ -n "$ID" ] && echo "- page du direct : https://youtu.be/$ID"
+            echo "- rattaché à ta clé de flux : clique « Start Streaming » dans OBS, ce direct démarre tout seul (même plus tôt ou plus tard)"
+            echo "- titre, description, miniature, catégorie Actualités et politique : posés"
+          } >> "$GITHUB_STEP_SUMMARY"
