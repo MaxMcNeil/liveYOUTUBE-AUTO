@@ -183,13 +183,38 @@ def publier(chat, q, opts):
 
 
 # ---------------------------------------------------------------- actions
+def sans_direct(attente):
+    """Pas de direct en cours (podcast ou script lu en ENREGISTREMENT, répétition…) : ce n'est pas une erreur.
+    Le run s'annule lui-même → « annulé » (gris), jamais un échec rouge ; l'appli Prompteur reconnaît « annulé » et met les
+    sondages en pause sans bandeau ni message (elle revérifie discrètement au chapitre suivant : si le direct démarre, ils
+    reprennent tout seuls). Si l'annulation est impossible : échec comme avant (l'appli affiche alors l'avertissement)."""
+    resume(f"### ⏸ Aucun direct en cours (attendu {attente} s) : sondage non publié — normal si tu enregistres hors live.",
+           "Run annulé exprès : l'appli Prompteur met les sondages en pause sans te déranger.")
+    rid, tok = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_TOKEN", "")
+    if rid and tok:
+        try:
+            r = requests.post(f"https://api.github.com/repos/{REPO}/actions/runs/{rid}/cancel", timeout=20,
+                              headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"})
+            if r.status_code in (202, 409):
+                time.sleep(120)            # l'annulation arrive pendant cette attente
+            else:
+                print(f"(annulation refusée : {r.status_code})")
+        except requests.RequestException as e:
+            print(f"(annulation impossible : {e})")
+    stop("Aucun direct en cours sur la chaîne : sondage non publié.")
+
+
 def ouvrir():
     q, opts = nettoyer(os.environ.get("QUESTION"), os.environ.get("OPTIONS"))
     if not q or len(opts) < 2:
         stop("Sondage mal écrit : il faut une question et 2 à 4 réponses séparées par « | ».")
-    direct, chat = direct_en_cours(180)
+    try:   # 27/12/2026 : l'appli demande une attente courte quand elle a déjà constaté « pas de direct » (enregistrement)
+        attente = max(0, min(180, int((os.environ.get("ATTENTE") or "180").strip())))
+    except ValueError:
+        attente = 180
+    direct, chat = direct_en_cours(attente)
     if not chat:
-        stop("Aucun direct en cours sur la chaîne (attendu 3 min) : sondage non publié.")
+        sans_direct(attente)
     memoire = lire_memoire()
     if memoire and memoire[1] == chat and memoire[3] == q.replace("|", "/"):
         resume(f"### ✅ Ce sondage est déjà en ligne : « {q} » (rien renvoyé, pas de doublon)")

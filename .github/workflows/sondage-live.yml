@@ -4,6 +4,8 @@ name: 📊 Sondage du live (lancé par le Prompteur)
 #   L'appli Prompteur lance ce workflow toute seule :
 #     - « ouvrir » quand tu touches « 📊 Lancer » sur un sujet du script (ligne « ▶ 📊 Question ? | Réponse A | Réponse B ») ;
 #     - « fermer » quand tu passes au sujet suivant, à la CLÔTURE, ou par un appui long sur le bandeau 📊.
+#   Pas de direct en cours (podcast enregistré, répétition) : le run s'annule lui-même (gris) et l'appli met les sondages
+#   en pause sans bandeau ni message ; elle revérifie discrètement à chaque chapitre (si le direct démarre, ils reprennent).
 #   À la main (secours) : Run workflow → action, question, réponses séparées par « | ».
 # Rien n'est ajouté à ta vidéo : OBS, l'image et le micro ne sont jamais touchés.
 # Autorisation : la même que tous les autres workflows (rien à refaire). Jamais deux sondages à la fois, jamais de doublon.
@@ -23,6 +25,10 @@ on:
         description: "2 à 4 réponses séparées par « | » (ex. : Oui, tout de suite | Non | Le système) — seulement pour « ouvrir »"
         required: false
         default: ""
+      attente:
+        description: "Laisse vide (3 min). Secondes d'attente d'un direct en cours — l'appli met 20 quand elle sait déjà que tu enregistres hors live"
+        required: false
+        default: ""
       chaine:
         description: "Chaîne (Le Journal du NON pour l'instant)"
         type: choice
@@ -31,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  actions: write     # pas de direct en cours → le run s'annule lui-même (gris, pas rouge) : l'appli met les sondages en pause
 
 # une seule exécution à la fois par chaîne : les ordres du Prompteur passent dans l'ordre (fermer puis ouvrir)
 concurrency:
@@ -46,6 +53,8 @@ jobs:
       ACTION: ${{ inputs.action }}
       QUESTION: ${{ inputs.question }}
       OPTIONS: ${{ inputs.reponses }}
+      ATTENTE: ${{ inputs.attente }}
+      GITHUB_TOKEN: ${{ github.token }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
