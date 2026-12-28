@@ -199,6 +199,12 @@ def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=(), poids
             t += dt.timedelta(minutes=30)
         return t, "aucun créneau à l'heure de pointe dans les 48 h : au plus tôt"
     sc = {int(k): float(v) for k, v in (score_jour or {}).items()}
+    if poids and len(sc) == 7:
+        # (28/12/2026) les 7 jours mesurés par le tableau de bord : TES chiffres décident (minutes regardées ce jour-là),
+        # les jours préférés supposés ne servent plus qu'à départager
+        best = max(cands, key=lambda t: (round(sc.get(t.weekday(), 0)), poids.get(t.weekday(), 1), -t.timestamp()))
+        return best, (f"meilleur jour mesuré des 48 h : {JOURS_FR[best.weekday()]} {best.strftime('%H:%M')} "
+                      f"({sc.get(best.weekday(), 0):.0f} min regardées ce jour-là en moyenne)")
     if poids:
         # jours préférés du public (40 ans +, TV le soir) d'abord, puis tes minutes regardées ce jour-là, puis le plus tôt
         best = max(cands, key=lambda t: (poids.get(t.weekday(), 1), sc.get(t.weekday(), 0), -t.timestamp()))
@@ -218,6 +224,37 @@ JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanc
 # Réglable sans toucher au code : variable CRENEAUX_PREMIERE_FR = 7 heures de lundi à dimanche, ex. « 20:30,20:30,… ».
 PREMIERE_FR = ["20:30", "20:30", "20:30", "20:30", "20:30", "10:30", "13:30"]
 POIDS_PREMIERE_FR = {0: 0, 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 3}
+
+
+def heures_apprises(table, chemin="tableau.json"):
+    """(28/12/2026) Créneaux des Premières APPRIS sur ta chaîne : le tableau de bord range chaque vidéo / direct à son heure de
+    sortie et mesure ses vues par rapport à la moyenne. Une heure n'est retenue que si elle est FIABLE (au moins 3 sorties,
+    au moins 1,3× la moyenne) : vidéos longues d'abord, sinon directs (même public, même habitudes). Semaine → meilleure heure
+    du soir (17-22 h) ; samedi / dimanche → meilleure heure du matin ou du midi (9-14 h) s'il y en a une, sinon le soir —
+    jamais le soir du week-end si c'est l'heure de tes directs (la Première volerait le public du live).
+    Rien de fiable → la table d'origine, inchangée. Renvoie (table, explication)."""
+    try:
+        H = json.load(open(chemin, encoding="utf-8")).get("heures") or {}
+    except Exception:  # noqa: BLE001
+        return table, ""
+    for type_ in ("vidéos", "directs"):
+        ph = (H.get(type_) or {}).get("par_heure") or {}
+        ok = {int(h): v["score"] for h, v in ph.items() if v.get("n", 0) >= 3 and v.get("score", 0) >= 1.3}
+        if ok:
+            break
+    else:
+        return table, ""
+    soir = max((h for h in ok if 17 <= h <= 22), key=ok.get, default=None)
+    matin = max((h for h in ok if 9 <= h <= 14), key=ok.get, default=None)
+    t = dict(table)
+    for j in range(7):
+        h = (matin if matin is not None else (None if type_ == "directs" else soir)) if j >= 5 else soir
+        if h is not None:
+            t[j] = f"{h:02d}:00"
+    if t == table:
+        return table, ""
+    det = ", ".join(f"{h} h ×{ok[h]:.1f}" for h in sorted(ok, key=ok.get, reverse=True))
+    return t, f"heures apprises sur tes {type_} ({det})"
 
 
 def table_jours(var, defaut):
@@ -344,6 +381,10 @@ def envoyer():
         heure, poids = os.environ.get("HEURE_VIDEO") or A.H_REP, None
         if not A.AR:     # FR : le créneau top de CHAQUE jour (plus une seule heure fixe)
             heure, poids = table_jours("CRENEAUX_PREMIERE_FR", PREMIERE_FR), POIDS_PREMIERE_FR
+            if not os.environ.get("CRENEAUX_PREMIERE_FR"):      # une table donnée à la main reste prioritaire
+                heure, note_h = heures_apprises(heure)
+                if note_h:
+                    print(f"Créneaux des Premières : {note_h}")
         jours_pris = premieres_prevues(A)
         quand, pourquoi = creneau_48h(score, heure, A.deja_programmes(), dt.datetime.now(A.TZ), A.TZ, dates_exclues=jours_pris, poids=poids)
         if jours_pris:
