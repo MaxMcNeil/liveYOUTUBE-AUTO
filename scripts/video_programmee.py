@@ -100,12 +100,18 @@ def source_montage():
     hs = sorted(n for n in noms if re.match(r"^A-PUBLIER-.*-HORIZONTAL\.mp4$", n))
     vertical = any(re.match(r"^A-PUBLIER-.*-VERTICAL\.mp4$", n) for n in noms)
     video = hs[-1] if hs else None
+    court = next((n for n in sorted(noms, reverse=True) if re.match(r"^A-PUBLIER-.*-SHORT\.mp4$", n)), None)
+    if court:                                   # ⚡ commentaire en SHORT : programmé comme un Short, jamais en direct
+        video, vertical = court, False
     mini = next((n for n in sorted(noms) if n.endswith("-MINIATURE.jpg")), None)   # « première » (pas -MINIATURE-DIRECT)
+    if court:
+        mini = None                             # un Short n'a pas de miniature 16:9
     sans = os.environ.get("SANS_VIDEO") == "1"                  # job « direct » : seulement la fiche (le direct télécharge sa verticale)
     pats = ([video] if video and not sans else []) + ([mini] if mini and video and not sans else []) + (["PLAN.md"] if "PLAN.md" in noms else [])
     if pats:
         gh("release", "download", rel["tag_name"], "--repo", repo, "--dir", str(P), "--clobber", *sum([["-p", x] for x in pats], []))
     f = fiche_plan((P / "PLAN.md").read_text(encoding="utf-8")) if (P / "PLAN.md").exists() else {"titre": "", "description": "", "tags": [], "langue": ""}
+    f["short"] = bool(court)
     return f, video, mini, vertical, f"Montage LV final — release {rel['tag_name']} ({rel['published_at'][:16]} UTC)"
 
 
@@ -169,7 +175,7 @@ def preparer():
     with open(os.environ.get("GITHUB_ENV", "/dev/null"), "a") as e:
         e.write(f"CHAINE={langue}\nHORIZONTALE={'1' if video else ''}\nVERTICALE={'1' if vertical else ''}\n")
     print(f"✓ {origine}\n  titre : {f['titre']}\n  langue : {langue} · {len(f['tags'])} mot(s)-clé(s) · miniature : {mini or 'aucune'}"
-          f"\n  horizontale (Première) : {'oui' if video else 'non'} · verticale (direct) : {'oui' if vertical else 'non'}")
+          f"\n  {'Short' if f.get('short') else 'horizontale (Première)'} : {'oui' if video else 'non'} · verticale (direct) : {'oui' if vertical else 'non'}")
 
 
 def creneau_48h(score_jour, heure, pris, maintenant, tz, dates_exclues=(), poids=None):
@@ -289,6 +295,23 @@ def premieres_prevues(A):
     return jours
 
 
+def creneau_short(A, maintenant):
+    """⚡ Premier créneau Short (créneau top du jour) d'un jour qui n'a pas déjà un Short programmé : 1 par jour."""
+    jours = set()
+    try:
+        r = A.api("GET", f"{A.API_D}/channels", params={"part": "contentDetails", "mine": "true"}).json()
+        up = r["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        ids = [x["contentDetails"]["videoId"] for x in A.api("GET", f"{A.API_D}/playlistItems", params={"part": "contentDetails", "playlistId": up, "maxResults": 50}).json().get("items", [])]
+        for v in (A.api("GET", f"{A.API_D}/videos", params={"part": "status,contentDetails", "id": ",".join(ids)}).json().get("items", []) if ids else []):
+            t = v["status"].get("publishAt")
+            if t and _duree_s(v["contentDetails"].get("duration")) <= 180:
+                jours.add(dt.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(A.TZ).date())
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::Shorts déjà prévus non lus ({e}) : seul le créneau exact est évité")
+    cands = A.creneaux_shorts(30, A.deja_programmes(), maintenant, par_jour=1)
+    return next((t for t in cands if t.date() not in jours), cands[0])
+
+
 def lier_shorts(A, vid, video, langue):
     """Première tirée d'un REPORTAGE de live : ajoute « ▶ Vidéo complète : <lien> » en tête de la description des Shorts du même
     sujet (l'API YouTube ne permet pas de régler la « vidéo associée » d'un Short ; le lien en description, si). Les Shorts
@@ -373,6 +396,9 @@ def envoyer():
             sys.exit(f"::error::Date « {quand_txt} » illisible : écris AAAA-MM-JJ HH:MM (heure de Paris), ex. 2026-12-14 18:30.")
         if quand < dt.datetime.now(A.PARIS) + dt.timedelta(minutes=20):
             sys.exit("::error::La date demandée est passée ou trop proche (au moins 20 min) : rien n'est envoyé.")
+    elif f.get("short"):
+        quand = creneau_short(A, dt.datetime.now(A.TZ))
+        print(f"Créneau Short : {quand:%d/%m %H:%M} ({A.TZ.key})")
     else:
         try:
             score = json.load(open("tableau.json", encoding="utf-8")).get("jours") or {}
@@ -419,6 +445,11 @@ def envoyer():
     except Exception as e:  # noqa: BLE001 - jamais bloquant : la Première est déjà programmée
         liens = f"⚠ lien vers les Shorts non ajouté ({str(e)[:150]})"
     p = quand.astimezone(A.PARIS)
+    if f.get("short"):
+        resume(f"### ⚡ Short programmé sur « {nom} »", "", f"- **{f['titre']}**",
+               f"- sortie : **{A.JOURS[p.weekday()]} {p:%d/%m à %H:%M}** (heure de Paris) — https://youtu.be/{vid}", f"- source : {f['origine']}")
+        print(f"✓ Short {f['titre']} → {p:%d/%m %H:%M} Paris — https://youtu.be/{vid}")
+        return
     resume(f"### 🎬 Première programmée sur « {nom} »", "",
            *([f"- {liens}"] if liens else []),
            f"- **{f['titre']}**", f"- sortie : **{A.JOURS[p.weekday()]} {p:%d/%m à %H:%M}** (heure de Paris) — https://youtu.be/{vid}",
