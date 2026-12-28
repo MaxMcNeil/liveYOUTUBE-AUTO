@@ -69,7 +69,9 @@ Juge cette miniature sans complaisance. Réponds UNIQUEMENT en JSON :
   "label": "2 à 4 mots MAJUSCULES pour un bandeau rouge (le sujet ou la révélation)",
   "chiffre": "un chiffre fort tiré du titre/description s'il y en a un (ex. « 3 631 MD€ », « 20 DÉMISSIONS »), sinon vide"}}"""
 
-REGLES_FR = """- Visage de l'animateur (homme, barbe) : bouche FERMÉE, yeux grands ouverts, regard DROIT dans la caméra, visage net et
+REGLES_FR = """- La miniature montre CE DONT PARLE la vidéo : la personne concernée ou la chose elle-même ; l'animateur n'y est que
+  si le sujet n'a ni personne ni image forte. Son absence n'est PAS un défaut.
+- S'il est présent, visage de l'animateur (homme, barbe) : bouche FERMÉE, yeux grands ouverts, regard DROIT dans la caméra, visage net et
   grand ; une bouche ouverte, des yeux mi-clos, un regard ailleurs ou une main devant le visage = défaut GRAVE.
 - Texte : 2 à 5 mots maximum, énormes, lisibles sur téléphone, fort contraste ; jamais « LIVE MAINTENANT », jamais « PREMIÈRE ».
 - Le sujet doit se comprendre en 1 seconde (visuel du sujet, chiffre fort, émotion) ; aucun fouillis.
@@ -141,6 +143,9 @@ Réponds UNIQUEMENT en JSON :
 {{"accroche": "2 à 4 mots en {langue}, ultra choc, compréhensibles SEULS (le sujet se devine), fidèles au contenu",
   "fort": "le mot (ou les 2 mots) de l'accroche à mettre en couleur",
   "label": "2 à 3 mots en {langue} pour un bandeau rouge : le sujet précis (noms, lieu, chose)",
+  "vedette": "personne" si le sujet principal est UNE personnalité publique nommée ; "sujet" si une chose, un lieu, un fait
+   ou un phénomène peut se MONTRER (le cas normal) ; "moi" seulement pour un coup de gueule abstrait, sans rien à montrer,
+  "personne": "nom complet en alphabet latin de cette personnalité (si vedette = personne), sinon vide",
   "scenes": ["{n} descriptions EN ANGLAIS de scènes différentes, spectaculaires et immédiatement lisibles qui MONTRENT le
    sujet (objets, lieux, symboles, conséquences), un seul élément dominant, contraste fort, lumière dramatique"]}}
 Interdit dans les scènes : toute personne réelle ou reconnaissable (nommée ou non), tout texte, lettre, logo, drapeau,
@@ -156,10 +161,55 @@ def _json_texte(cle, prompt):
     return json.loads(re.search(r"\{.*\}", t, re.S).group(0))
 
 
-def image_ia(cle, scene, ar):
+MONTAGE = "https://github.com/MaxMcNeil/Montage-LV-final"
+
+
+class _Verif:
+    """Contrôle d'identité demandé par la recherche de photos de presse (du Montage) : l'IA dit QUI est sur la photo."""
+    ok = True
+
+    def __init__(self, cle):
+        self.cle = cle
+
+    def json(self, prompt, image=None, media_key=None, **_):
+        parts = []
+        if image:
+            parts.append({"inline_data": {"mime_type": image[0], "data": base64.b64encode(image[1]).decode()}})
+        r = requests.post(f"{API}/models/{_modele(self.cle)}:generateContent", params={"key": self.cle}, timeout=120,
+                          json={"contents": [{"parts": parts + [{"text": prompt}]}],
+                                "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}})
+        r.raise_for_status()
+        t = "".join(p.get("text", "") for c in r.json().get("candidates", []) for p in (c.get("content") or {}).get("parts", []))
+        return json.loads(re.search(r"\{.*\}", t, re.S).group(0))
+
+
+def photo_personne(cle, nom, journal=print):
+    """Vraie photo de presse de la personne dont parle la vidéo (jamais dessinée par l'IA). Même recherche et même règle que
+    le Montage : gardée seulement si l'IA y reconnaît CETTE personne — sinon pas de photo (jamais quelqu'un d'autre)."""
+    import subprocess, sys, tempfile
+    try:
+        d = os.path.join(tempfile.gettempdir(), "montage-photos")
+        if not os.path.exists(os.path.join(d, "montage", "photo_presse.py")):
+            subprocess.run(["git", "clone", "-q", "--depth", "1", MONTAGE, d], check=True, timeout=300)
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        from montage import photo_presse as PP
+        PP.VERIF = _Verif(cle)
+        got = PP.photo_presse(nom, "fr", os.path.join(tempfile.mkdtemp(), "p.jpg"), personne=True)
+        if got:
+            journal(f"   photo de presse de « {nom} » : {got.get('credit')}")
+            return open(got["path"], "rb").read()
+        journal(f"   pas de photo vérifiée de « {nom} » : miniature sans photo de personne")
+    except Exception as e:  # noqa: BLE001
+        journal(f"   photo de « {nom} » impossible : {str(e)[:150]}")
+    return None
+
+
+def image_ia(cle, scene, ar, portrait=True):
     """Une scène 16:9 créée par l'IA image ; None si aucun modèle ne la donne."""
     cote = "Keep the whole lower half darker and uncluttered for a headline." if ar else \
-        "Keep the LEFT half darker and uncluttered for a headline; a presenter will be placed on the RIGHT third."
+        ("Keep the LEFT half darker and uncluttered for a headline; a presenter will be placed on the RIGHT third." if portrait
+         else "Keep the LEFT half darker for a headline; put the dominant subject LARGE on the RIGHT half.")
     prompt = (f"Cinematic, ultra high-impact YouTube thumbnail background, 16:9. {scene}. Bold colours, deep contrast, "
               f"dramatic rim light, one dominant subject readable on a tiny phone screen. {cote} "
               "No text, no letters, no logos, no flags, no watermark, no real or recognizable people.")
@@ -203,7 +253,7 @@ def _lignes(d, mots, f, zone):
     return out
 
 
-def composer(fond_bytes, direction, ar=False, codes=()):
+def composer(fond_bytes, direction, ar=False, codes=(), portrait=True, photo=None):
     """Scène IA + bandeau + accroche énorme + (FR) ton portrait officiel / (AR) drapeau du pays."""
     from PIL import Image, ImageDraw, ImageFilter, ImageOps
     W, H = 1280, 720
@@ -219,7 +269,16 @@ def composer(fond_bytes, direction, ar=False, codes=()):
     voile = Image.new("RGBA", (W, H), (4, 5, 10, 255))
     voile.putalpha(g.resize((W, H)))
     im.alpha_composite(voile)
-    if not ar:
+    if photo:                                # la personne concernée : carte distincte avec son nom (jamais fondue dans la scène)
+        ph = ImageOps.fit(Image.open(io.BytesIO(photo)).convert("RGB"), (400, 480) if ar else (470, 610), Image.LANCZOS, centering=(0.5, 0.25))
+        x0, y0 = (40, 196) if ar else (W - 510, 55)
+        cadre = Image.new("RGBA", (ph.width + 16, ph.height + 16), (245, 245, 245, 255))
+        cadre.paste(ph, (8, 8))
+        ombre = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(ombre).rectangle([x0 + 10, y0 + 14, x0 + cadre.width + 10, y0 + cadre.height + 14], fill=(0, 0, 0, 200))
+        im.alpha_composite(ombre.filter(ImageFilter.GaussianBlur(16)))
+        im.alpha_composite(cadre, (x0, y0))
+    elif portrait and not ar:
         try:
             p = Image.open(io.BytesIO(requests.get(PORTRAIT_FR, timeout=30).content)).convert("RGBA")
             p = p.crop(p.getbbox())
@@ -241,7 +300,7 @@ def composer(fond_bytes, direction, ar=False, codes=()):
     if not ar:
         acc, fort, label = acc.upper(), fort.upper(), label.upper()
     kw = {"direction": "rtl"} if ar else {}
-    zone, haut = (1180, 290) if ar else (700, 500)
+    zone, haut = ((760 if photo else 1180), 290) if ar else (700, 500)
     for taille in range(190, 70, -6):
         f = police(taille)
         lignes = _lignes(d, acc.split(), f, zone)
@@ -251,10 +310,18 @@ def composer(fond_bytes, direction, ar=False, codes=()):
     y = H - 30 - pas * len(lignes) if ar else 150
     for l in lignes:
         coul = (255, 212, 0, 255) if fort and any(m in l.split() for m in fort.split()) else (255, 255, 255, 255)
-        x = (W - d.textlength(l, font=f, **kw)) / 2 if ar else 40
+        centre = 860 if photo else W / 2     # AR avec photo à gauche : le texte à droite, jamais dessus
+        x = centre - d.textlength(l, font=f, **kw) / 2 if ar else 40
         d.text((x + 6, y + 8), l, font=f, fill=(0, 0, 0, 200), **kw)
         d.text((x, y), l, font=f, fill=coul, stroke_width=max(6, taille // 16), stroke_fill="black", **kw)
         y += pas
+    nom = (direction.get("personne") or "").strip() if photo else ""
+    if nom and not ar:
+        fn = _police(34)
+        w = d.textlength(nom.upper(), font=fn)
+        cx = W - 510 + 243
+        d.rectangle([cx - w / 2 - 18, 606, cx + w / 2 + 18, 660], fill=(12, 12, 16, 255))
+        d.text((cx, 633), nom.upper(), font=fn, fill="white", anchor="mm")
     if label:
         fl = police(40)
         w = d.textlength(label, font=fl, **kw)
@@ -293,12 +360,15 @@ def creer(titre, contexte="", ar=False, journal=print):
                                           titre=titre, contexte=(contexte or "(le titre seul)")[:2500],
                                           langue="arabe parlé simple" if ar else "français", n=NB_ESSAIS))
     codes = pays(f"{titre} {contexte}") if ar else []
+    vedette = str(d.get("vedette") or "sujet").lower()
+    photo = photo_personne(cle, d["personne"], journal) if vedette == "personne" and d.get("personne") else None
+    portrait = vedette == "moi" and not ar
     meilleur, jm = None, None
     for scene in (d.get("scenes") or [titre])[:NB_ESSAIS]:
-        fond = image_ia(cle, scene, ar)
+        fond = image_ia(cle, scene, ar, portrait)
         if not fond:
             continue
-        essai = composer(fond, d, ar, codes)
+        essai = composer(fond, d, ar, codes, portrait, photo)
         j = juger(essai, titre, ar) or {"note": 0}
         journal(f"   🎨 miniature créée : « {d.get('accroche')} » → jury {j['note']:.0f}/10")
         if meilleur is None or j["note"] > jm["note"]:
