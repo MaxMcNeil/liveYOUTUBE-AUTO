@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "ouvrir = publier le sondage (ferme d'abord le précédent) · fermer = fermer le sondage en cours"
+        description: "ouvrir = publier le sondage (ferme d'abord le précédent) · fermer = ne ferme pas pendant le direct (un seul sondage par live) · cloturer = fermer pour de vrai"
         type: choice
-        options: [ouvrir, fermer]
+        options: [ouvrir, fermer, cloturer]
         default: ouvrir
       question:
         description: "Question (100 caractères max, 45 conseillé) — seulement pour « ouvrir »"
