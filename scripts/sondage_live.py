@@ -219,6 +219,9 @@ def ouvrir():
     if memoire and memoire[1] == chat and memoire[3] == q.replace("|", "/"):
         resume(f"### ✅ Ce sondage est déjà en ligne : « {q} » (rien renvoyé, pas de doublon)")
         return
+    if memoire and memoire[1] == chat:     # règle du 28/12 : un seul sondage, du début à la fin du live
+        resume(f"### ✅ Sondage gardé : « {memoire[3]} » (un seul par live). Pour en changer : action « cloturer », puis « ouvrir ».")
+        return
     fermer(chat, memoire)
     r = publier(chat, q, opts)
     if r.status_code != 200:
@@ -241,9 +244,12 @@ def ouvrir():
     resume(f"### 📊 Sondage en ligne : « {q} »", "", *[f"- {o}" for o in opts])
 
 
-def fermer_action():
+def fermer_action(vraiment=False):
     direct, chat = direct_en_cours(0)
     memoire = lire_memoire()
+    if chat and not vraiment:      # « fermer » envoyé tout seul par le Prompteur à chaque sujet : le sondage reste en ligne
+        resume("### 📊 Sondage gardé ouvert jusqu'à la fin du live (un seul par live). Fermeture à la main : action « cloturer ».")
+        return
     if not chat:
         if memoire:
             ecrire_memoire("", "", "", "")
@@ -259,7 +265,7 @@ if __name__ == "__main__":
     action = (os.environ.get("ACTION") or (sys.argv[1] if len(sys.argv) > 1 else "")).strip().lower()
     if action == "ouvrir":
         ouvrir()
-    elif action == "fermer":
-        fermer_action()
+    elif action in ("fermer", "cloturer"):
+        fermer_action(vraiment=action == "cloturer")
     else:
         stop(f"Action inconnue : « {action} » (ouvrir ou fermer).")
