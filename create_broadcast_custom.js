@@ -270,7 +270,18 @@ async function habiller(youtube, id) {
 // Jamais bloquant : une chaîne non validée pour les miniatures personnalisées garde celle de YouTube.
 async function poserMiniature(youtube, id) {
   const p = path.join(__dirname, 'Prerecorded_lives', 'input_METADATA_miniature.jpg');
-  if (!id || !fs.existsSync(p)) return;
+  if (!id) return;
+  // 🎨 miniature créée par l'IA à partir du titre réel du direct (jamais bloquant ; déjà faite = rien à refaire)
+  try {
+    const cp = require('child_process');
+    const sn = ((await youtube.videos.list({ part: ['snippet'], id: [id] })).data.items || [])[0]?.snippet || {};
+    if (sn.title) {
+      try { cp.execSync('python3 -c "import PIL, requests" || pip install -q requests pillow', { stdio: 'ignore', timeout: 300000 }); } catch (_) {}
+      console.log(cp.execFileSync('python3', [path.join(__dirname, 'scripts', 'miniature_expert.py'), p, sn.title],
+        { encoding: 'utf8', timeout: 900000 }));
+    }
+  } catch (e) { console.warn('Miniature IA non faite :', e.message); }
+  if (!fs.existsSync(p)) return;
   try {
     await youtube.thumbnails.set({ videoId: id, media: { mimeType: 'image/jpeg', body: fs.createReadStream(p) } });
     console.log(`Miniature posée sur le direct ${id}.`);

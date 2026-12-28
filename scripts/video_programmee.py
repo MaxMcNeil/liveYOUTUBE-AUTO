@@ -428,14 +428,20 @@ def envoyer():
         print(f"🎙️ Épisode de podcast → playlist « {A.PLAYLIST_FR} »")
     vid = A.envoyer(str(P / f["video"]), {"titre": f["titre"], "description": f["description"], "tags_yt": tags}, quand)
     note = "pas de miniature dans le résultat"
-    if f.get("miniature") and (P / f["miniature"]).exists():
-        try:   # 🖼️ jury expert (CTR téléphone, tes règles) : remplace une miniature ratée avant qu'elle parte — jamais bloquant
+    if not f.get("short"):
+        f["miniature"] = f.get("miniature") or "miniature-ia.jpg"
+    if f.get("miniature"):
+        try:   # 🎨 miniature CRÉÉE par l'IA image (et jugée) avant de partir — jamais bloquant
+            if f.get("short"):
+                raise ValueError("Short : YouTube affiche une image de la vidéo")
             import miniature_expert
-            jury = miniature_expert.meilleure(P / f["miniature"], f["titre"], ar=f.get("langue") == "ar")
+            jury = miniature_expert.meilleure(P / f["miniature"], f["titre"], ar=f.get("langue") == "ar",
+                                              contexte=f"{f.get('description', '')} {', '.join(f.get('tags') or [])}")
         except Exception as e:  # noqa: BLE001
             jury = f"jury miniature indisponible ({str(e)[:80]})"
         print(f"   {jury}")
         resume(f"- {jury}")
+    if f.get("miniature") and (P / f["miniature"]).exists():
         r = A.requests.post(f"{A.UP}/thumbnails/set", params={"videoId": vid},
                             headers={"Authorization": f"Bearer {A.TOK}", "Content-Type": "image/jpeg"},
                             data=(P / f["miniature"]).read_bytes(), timeout=120)

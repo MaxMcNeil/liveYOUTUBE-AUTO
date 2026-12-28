@@ -121,6 +121,19 @@ async function main() {
   });
 
   console.log(`Broadcast ${broadcast.id} lié au flux persistant ${YOUTUBE_STREAM_ID}.`);
+
+  // 🎨 miniature créée par l'IA pour ce direct aussi (jamais bloquant)
+  try {
+    const cp = require('child_process');
+    const img = path.join(require('os').tmpdir(), `miniature-${broadcast.id}.jpg`);
+    try { cp.execSync('python3 -c "import PIL, requests" || pip install -q requests pillow', { stdio: 'ignore', timeout: 300000 }); } catch (_) {}
+    console.log(cp.execFileSync('python3', [path.join(__dirname, 'scripts', 'miniature_expert.py'), img, title],
+      { encoding: 'utf8', timeout: 900000 }));
+    if (fs.existsSync(img)) {
+      await youtube.thumbnails.set({ videoId: broadcast.id, media: { mimeType: 'image/jpeg', body: fs.createReadStream(img) } });
+      console.log('Miniature IA posée sur le direct.');
+    }
+  } catch (e) { console.warn('Miniature IA non faite :', e.message); }
 }
 
 main().catch((err) => {

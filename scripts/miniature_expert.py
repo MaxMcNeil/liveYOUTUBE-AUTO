@@ -1,16 +1,8 @@
-"""MINIATURE EXPERTE — dernier contrôle de CHAQUE miniature avant qu'elle parte sur YouTube (Premières, reportages).
+"""MINIATURE EXPERTE — toutes les publications passent par ici, quel que soit le workflow (Premières, reportages, directs).
 
-Toutes les miniatures passent par ici, quel que soit le workflow qui les a fabriquées (Montage, Faceless, War Room,
-reportages d'après-live…). Un « jury » Gemini (clé payante, quelques centimes) les regarde comme un expert du taux de clic
-YouTube sur téléphone, avec TES règles :
-  • ton visage : bouche FERMÉE, yeux grands ouverts, regard droit dans la caméra, visage net et assez grand ;
-  • texte : 2 à 5 mots, énorme, lisible sur un téléphone, fort contraste ; jamais « LIVE MAINTENANT », jamais « première » ;
-  • le sujet doit se comprendre en une seconde (un visuel, un chiffre, une émotion), pas de fouillis ;
-  • chaîne arabe : sans visage, drapeau du pays traité intégré.
-Note < 7 ou défaut grave (bouche ouverte, yeux mi-clos, regard ailleurs, texte illisible…) → sur la chaîne FR, une
-miniature de remplacement est fabriquée tout de suite : ton portrait officiel (regard caméra, bouche fermée), une accroche
-choc de 2 à 4 mots écrite par le jury, un chiffre fort si le sujet en a un, et l'image du sujet en fond. Elle est jugée à
-son tour, et la meilleure des deux part. Jamais bloquant : sans clé ou si Gemini ne répond pas, la miniature d'origine part.
+Chaque miniature est CRÉÉE par l'IA image de Google (clé payante) à partir du sujet : scène spectaculaire, accroche énorme,
+ton portrait officiel (FR) ou drapeau du pays (AR). Un « jury » Gemini note les essais comme un expert du taux de clic sur
+téléphone et la meilleure part. Jamais bloquant : sans réponse de l'IA, l'image d'origine reste et le run le signale.
 """
 from __future__ import annotations
 
@@ -19,7 +11,6 @@ import io
 import json
 import os
 import re
-import textwrap
 
 import requests
 
@@ -78,7 +69,9 @@ Juge cette miniature sans complaisance. Réponds UNIQUEMENT en JSON :
   "label": "2 à 4 mots MAJUSCULES pour un bandeau rouge (le sujet ou la révélation)",
   "chiffre": "un chiffre fort tiré du titre/description s'il y en a un (ex. « 3 631 MD€ », « 20 DÉMISSIONS »), sinon vide"}}"""
 
-REGLES_FR = """- Visage de l'animateur (homme, barbe) : bouche FERMÉE, yeux grands ouverts, regard DROIT dans la caméra, visage net et
+REGLES_FR = """- La miniature montre CE DONT PARLE la vidéo : la personne concernée ou la chose elle-même ; l'animateur n'y est que
+  si le sujet n'a ni personne ni image forte. Son absence n'est PAS un défaut.
+- S'il est présent, visage de l'animateur (homme, barbe) : bouche FERMÉE, yeux grands ouverts, regard DROIT dans la caméra, visage net et
   grand ; une bouche ouverte, des yeux mi-clos, un regard ailleurs ou une main devant le visage = défaut GRAVE.
 - Texte : 2 à 5 mots maximum, énormes, lisibles sur téléphone, fort contraste ; jamais « LIVE MAINTENANT », jamais « PREMIÈRE ».
 - Le sujet doit se comprendre en 1 seconde (visuel du sujet, chiffre fort, émotion) ; aucun fouillis.
@@ -131,94 +124,289 @@ def _police(taille):
     return ImageFont.load_default()
 
 
-def fabriquer_fr(orig_bytes, j):
-    """Miniature de remplacement FR : fond = image du sujet (l'ancienne miniature, floutée et assombrie),
-    ton portrait officiel à droite (regard caméra, bouche fermée), accroche énorme + bandeau rouge + chiffre."""
-    from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
-    W, H = 1280, 720
-    fond = Image.open(io.BytesIO(orig_bytes)).convert("RGB").resize((W, H))
-    fond = ImageEnhance.Brightness(fond.filter(ImageFilter.GaussianBlur(14))).enhance(0.5)
-    im = fond.convert("RGBA")
-    grad = Image.new("L", (W, 1))
-    for x in range(W):
-        grad.putpixel((x, 0), int(235 * max(0.0, 1 - x / (W * 0.75))))
-    im.alpha_composite(Image.merge("RGBA", (*[Image.new("L", (W, H), 6)] * 3, grad.resize((W, H)))))
+# --------------------------------------------------------------------------- MINIATURES CRÉÉES PAR L'IA IMAGE (28/12/2026)
+# « des miniatures créées, pas un truc filmé ou des captures » : l'IA image de Google (Nano Banana) peint la SCÈNE à partir
+# du sujet ; le titre est posé par le code (orthographe et lisibilité sûres, français et arabe) ; ton portrait officiel est
+# ajouté tel quel (jamais redessiné). L'IA ne dessine JAMAIS de personne réelle (risque de faux) ni de texte.
+MODELES_IMAGE = [m for m in (os.getenv("MINIATURE_IMAGE_MODEL", "").strip(), "gemini-3-pro-image", "gemini-3.1-flash-image") if m]
+NB_ESSAIS = int(os.getenv("MINIATURE_ESSAIS") or 2)
+DRAPEAU = "https://raw.githubusercontent.com/MaxMcNeil/Montage-LV-final/main/medias/drapeaux/{}.png"
+PAYS = {"sa": ("السعودي", "الرياض", "جدة", "saudi"), "om": ("سلطنة عمان", "العماني", "مسقط", "oman"),
+        "kw": ("الكويت", "kuwait"), "ae": ("الإمارات", "الاماراتي", "دبي", "أبوظبي", "emirat"), "qa": ("قطر", "الدوحة", "qatar"),
+        "bh": ("البحرين", "المنامة", "bahrain"), "ye": ("اليمن", "yemen"), "iq": ("العراق", "iraq"), "ir": ("إيران", "ايران", "iran"),
+        "eg": ("مصر", "egypt"), "jo": ("الأردن", "jordan"), "lb": ("لبنان", "lebanon")}
+AR_RE = re.compile(r"[\u0600-\u06ff]")
+
+DIRECTION = """Tu es le directeur artistique des miniatures YouTube les plus cliquées en actualité choc (chaîne : {chaine}).
+Vidéo — titre : « {titre} ». Contexte : {contexte}
+Réponds UNIQUEMENT en JSON :
+{{"accroche": "2 à 4 mots en {langue}, ultra choc, compréhensibles SEULS (le sujet se devine), fidèles au contenu",
+  "fort": "le mot (ou les 2 mots) de l'accroche à mettre en couleur",
+  "label": "2 à 3 mots en {langue} pour un bandeau rouge : le sujet précis (noms, lieu, chose)",
+  "vedette": "personne" si le sujet principal est UNE personnalité publique nommée ; "sujet" si une chose, un lieu, un fait
+   ou un phénomène peut se MONTRER (le cas normal) ; "moi" seulement pour un coup de gueule abstrait, sans rien à montrer,
+  "personne": "nom complet en alphabet latin de cette personnalité (si vedette = personne), sinon vide",
+  "scenes": ["{n} descriptions EN ANGLAIS de scènes différentes, spectaculaires et immédiatement lisibles qui MONTRENT le
+   sujet (objets, lieux, symboles, conséquences), un seul élément dominant, contraste fort, lumière dramatique"]}}
+Interdit dans les scènes : toute personne réelle ou reconnaissable (nommée ou non), tout texte, lettre, logo, drapeau,
+carte, gore. Des silhouettes anonymes de dos ou à contre-jour sont permises."""
+
+
+def _json_texte(cle, prompt):
+    r = requests.post(f"{API}/models/{_modele(cle)}:generateContent", params={"key": cle}, timeout=120,
+                      json={"contents": [{"parts": [{"text": prompt}]}],
+                            "generationConfig": {"temperature": 0.9, "responseMimeType": "application/json"}})
+    r.raise_for_status()
+    t = "".join(p.get("text", "") for c in r.json().get("candidates", []) for p in (c.get("content") or {}).get("parts", []))
+    return json.loads(re.search(r"\{.*\}", t, re.S).group(0))
+
+
+MONTAGE = "https://github.com/MaxMcNeil/Montage-LV-final"
+
+
+class _Verif:
+    """Contrôle d'identité demandé par la recherche de photos de presse (du Montage) : l'IA dit QUI est sur la photo."""
+    ok = True
+
+    def __init__(self, cle):
+        self.cle = cle
+
+    def json(self, prompt, image=None, media_key=None, **_):
+        parts = []
+        if image:
+            parts.append({"inline_data": {"mime_type": image[0], "data": base64.b64encode(image[1]).decode()}})
+        r = requests.post(f"{API}/models/{_modele(self.cle)}:generateContent", params={"key": self.cle}, timeout=120,
+                          json={"contents": [{"parts": parts + [{"text": prompt}]}],
+                                "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}})
+        r.raise_for_status()
+        t = "".join(p.get("text", "") for c in r.json().get("candidates", []) for p in (c.get("content") or {}).get("parts", []))
+        return json.loads(re.search(r"\{.*\}", t, re.S).group(0))
+
+
+def photo_personne(cle, nom, journal=print):
+    """Vraie photo de presse de la personne dont parle la vidéo (jamais dessinée par l'IA). Même recherche et même règle que
+    le Montage : gardée seulement si l'IA y reconnaît CETTE personne — sinon pas de photo (jamais quelqu'un d'autre)."""
+    import subprocess, sys, tempfile
     try:
-        p = Image.open(io.BytesIO(requests.get(PORTRAIT_FR, timeout=30).content)).convert("RGBA")
-        p = p.resize((int(p.width * 700 / p.height), 700))
-        ombre = Image.new("RGBA", p.size, (0, 0, 0, 0))
-        ombre.putalpha(p.split()[3].filter(ImageFilter.GaussianBlur(18)).point(lambda a: int(a * 0.8)))
-        x = W - p.width + 60
-        im.alpha_composite(ombre, (x - 10, H - p.height + 10))
-        im.alpha_composite(p, (x, H - p.height))
+        d = os.path.join(tempfile.gettempdir(), "montage-photos")
+        if not os.path.exists(os.path.join(d, "montage", "photo_presse.py")):
+            subprocess.run(["git", "clone", "-q", "--depth", "1", MONTAGE, d], check=True, timeout=300)
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        from montage import photo_presse as PP
+        PP.VERIF = _Verif(cle)
+        got = PP.photo_presse(nom, "fr", os.path.join(tempfile.mkdtemp(), "p.jpg"), personne=True)
+        if got:
+            journal(f"   photo de presse de « {nom} » : {got.get('credit')}")
+            return open(got["path"], "rb").read()
+        journal(f"   pas de photo vérifiée de « {nom} » : miniature sans photo de personne")
     except Exception as e:  # noqa: BLE001
-        print(f"   portrait indisponible ({str(e)[:80]})")
+        journal(f"   photo de « {nom} » impossible : {str(e)[:150]}")
+    return None
+
+
+def image_ia(cle, scene, ar, portrait=True):
+    """Une scène 16:9 créée par l'IA image ; None si aucun modèle ne la donne."""
+    cote = "Keep the whole lower half darker and uncluttered for a headline." if ar else \
+        ("Keep the LEFT half darker and uncluttered for a headline; a presenter will be placed on the RIGHT third." if portrait
+         else "Keep the LEFT half darker for a headline; put the dominant subject LARGE on the RIGHT half.")
+    prompt = (f"Cinematic, ultra high-impact YouTube thumbnail background, 16:9. {scene}. Bold colours, deep contrast, "
+              f"dramatic rim light, one dominant subject readable on a tiny phone screen. {cote} "
+              "No text, no letters, no logos, no flags, no watermark, no real or recognizable people.")
+    for modele in MODELES_IMAGE:
+        conf = {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "16:9", "imageSize": "2K"}}
+        try:
+            r = requests.post(f"{API}/models/{modele}:generateContent", params={"key": cle}, timeout=240,
+                              json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": conf})
+            if r.status_code != 200:
+                print(f"   image IA {modele} : {r.status_code} {r.text[:200]}")
+                continue
+            for c in r.json().get("candidates", []):
+                for part in (c.get("content") or {}).get("parts", []):
+                    d = part.get("inlineData") or part.get("inline_data")
+                    if d and d.get("data") and not part.get("thought"):
+                        return base64.b64decode(d["data"])
+            print(f"   image IA {modele} : réponse sans image")
+        except Exception as e:  # noqa: BLE001
+            print(f"   image IA {modele} : {str(e)[:160]}")
+    return None
+
+
+def _police_ar(taille):
+    from PIL import ImageFont
+    for f in ("/usr/share/fonts/truetype/noto/NotoSansArabic-Black.ttf", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+              "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+        if os.path.exists(f):
+            return ImageFont.truetype(f, taille)
+    return _police(taille)
+
+
+def _lignes(d, mots, f, zone):
+    out = [""]
+    for m in mots:
+        essai = (out[-1] + " " + m).strip()
+        if out[-1] and d.textlength(essai, font=f) > zone:
+            out.append(m)
+        else:
+            out[-1] = essai
+    return out
+
+
+def composer(fond_bytes, direction, ar=False, codes=(), portrait=True, photo=None):
+    """Scène IA + bandeau + accroche énorme + (FR) ton portrait officiel / (AR) drapeau du pays."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageOps
+    W, H = 1280, 720
+    im = ImageOps.fit(Image.open(io.BytesIO(fond_bytes)).convert("RGB"), (W, H), Image.LANCZOS).convert("RGBA")
+    if ar:                                   # ombre en bas : le texte arabe au centre bas
+        g = Image.new("L", (1, H))
+        for y in range(H):
+            g.putpixel((0, y), int(235 * min(1.0, max(0.0, (y - H * 0.34) / (H * 0.4)))))
+    else:                                    # ombre à gauche : le texte
+        g = Image.new("L", (W, 1))
+        for x in range(W):
+            g.putpixel((x, 0), int(225 * max(0.0, 1 - x / (W * 0.78))))
+    voile = Image.new("RGBA", (W, H), (4, 5, 10, 255))
+    voile.putalpha(g.resize((W, H)))
+    im.alpha_composite(voile)
+    if photo:                                # la personne concernée : carte distincte avec son nom (jamais fondue dans la scène)
+        ph = ImageOps.fit(Image.open(io.BytesIO(photo)).convert("RGB"), (400, 480) if ar else (470, 610), Image.LANCZOS, centering=(0.5, 0.25))
+        x0, y0 = (40, 196) if ar else (W - 510, 55)
+        cadre = Image.new("RGBA", (ph.width + 16, ph.height + 16), (245, 245, 245, 255))
+        cadre.paste(ph, (8, 8))
+        ombre = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(ombre).rectangle([x0 + 10, y0 + 14, x0 + cadre.width + 10, y0 + cadre.height + 14], fill=(0, 0, 0, 200))
+        im.alpha_composite(ombre.filter(ImageFilter.GaussianBlur(16)))
+        im.alpha_composite(cadre, (x0, y0))
+    elif portrait and not ar:
+        try:
+            p = Image.open(io.BytesIO(requests.get(PORTRAIT_FR, timeout=30).content)).convert("RGBA")
+            p = p.crop(p.getbbox())
+            p = p.resize((int(p.width * 690 / p.height), 690), Image.LANCZOS)
+            x = W - p.width + 30
+            halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            a = Image.new("L", (W, H), 0)
+            a.paste(p.split()[3], (x, H - p.height))
+            halo.paste(Image.new("RGBA", (W, H), (255, 190, 40, 255)), (0, 0), a.filter(ImageFilter.GaussianBlur(16)).point(lambda v: min(255, v * 2)))
+            im.alpha_composite(halo)
+            im.alpha_composite(p, (x, H - p.height))
+        except Exception as e:  # noqa: BLE001
+            print(f"   portrait indisponible ({str(e)[:80]})")
     d = ImageDraw.Draw(im)
-    label = (j.get("label") or "").upper()[:34]
-    if label:
-        fl = _police(36)
-        w = d.textlength(label, font=fl)
-        d.rectangle([44, 36, 44 + w + 40, 92], fill=(208, 20, 31, 255))
-        d.text((64, 64), label, font=fl, fill="white", anchor="lm")
-    acc = (j.get("accroche") or "").upper().strip() or "LA VÉRITÉ"
-    fort = (j.get("accroche_ligne_couleur") or "").upper().strip()
-    zone = 680
-    for taille in (128, 118, 108, 98, 88, 78):
-        f = _police(taille)
-        lignes = textwrap.wrap(acc, width=max(6, int(zone / (taille * 0.58))))
-        if len(lignes) <= 3 and all(d.textlength(l, font=f) <= zone for l in lignes):
+    police = _police_ar if ar else _police
+    acc = (direction.get("accroche") or "").strip()
+    fort = (direction.get("fort") or "").strip()
+    label = (direction.get("label") or "").strip()
+    if not ar:
+        acc, fort, label = acc.upper(), fort.upper(), label.upper()
+    kw = {"direction": "rtl"} if ar else {}
+    zone, haut = ((760 if photo else 1180), 290) if ar else (700, 500)
+    for taille in range(190, 70, -6):
+        f = police(taille)
+        lignes = _lignes(d, acc.split(), f, zone)
+        if len(lignes) <= (2 if ar else 3) and all(d.textlength(l, font=f) <= zone for l in lignes) and len(lignes) * taille * (1.3 if ar else 1.02) <= haut:
             break
-    y = 120
-    for l in lignes[:3]:
-        coul = (255, 212, 0, 255) if fort and fort in l else (255, 255, 255, 255)
-        d.text((40, y), l, font=f, fill=coul, stroke_width=7, stroke_fill="black")
-        y += int(taille * 1.02)
-    chiffre = (j.get("chiffre") or "").upper().strip()[:16]
-    if chiffre and y < 560:
-        fc = _police(70)
-        w = d.textlength(chiffre, font=fc)
-        tag = Image.new("RGBA", (int(w) + 44, 100), (0, 0, 0, 0))
-        dt_ = ImageDraw.Draw(tag)
-        dt_.rectangle([0, 0, tag.width, tag.height], fill=(208, 20, 31, 255))
-        dt_.text((22, 50), chiffre, font=fc, fill="white", anchor="lm")
-        tag = tag.rotate(3, expand=True, resample=Image.BICUBIC)
-        im.alpha_composite(tag, (44, min(600, y + 20)))
+    pas = int(taille * (1.3 if ar else 1.02))
+    y = H - 30 - pas * len(lignes) if ar else 150
+    for l in lignes:
+        coul = (255, 212, 0, 255) if fort and any(m in l.split() for m in fort.split()) else (255, 255, 255, 255)
+        centre = 860 if photo else W / 2     # AR avec photo à gauche : le texte à droite, jamais dessus
+        x = centre - d.textlength(l, font=f, **kw) / 2 if ar else 40
+        d.text((x + 6, y + 8), l, font=f, fill=(0, 0, 0, 200), **kw)
+        d.text((x, y), l, font=f, fill=coul, stroke_width=max(6, taille // 16), stroke_fill="black", **kw)
+        y += pas
+    nom = (direction.get("personne") or "").strip() if photo else ""
+    if nom and not ar:
+        fn = _police(34)
+        w = d.textlength(nom.upper(), font=fn)
+        cx = W - 510 + 243
+        d.rectangle([cx - w / 2 - 18, 606, cx + w / 2 + 18, 660], fill=(12, 12, 16, 255))
+        d.text((cx, 633), nom.upper(), font=fn, fill="white", anchor="mm")
+    if label:
+        fl = police(40)
+        w = d.textlength(label, font=fl, **kw)
+        x0 = W - 40 - w - 40 if ar else 40
+        d.rounded_rectangle([x0, 34, x0 + w + 40, 108], radius=10, fill=(208, 20, 31, 255))
+        d.text((x0 + 20, 71), label, font=fl, fill="white", anchor="lm", **kw)
+    x = 36
+    for code in codes[:2]:                   # drapeau officiel (jamais redessiné par l'IA)
+        try:
+            dr = Image.open(io.BytesIO(requests.get(DRAPEAU.format(code), timeout=30).content)).convert("RGB").resize((190, 142), Image.LANCZOS)
+            d.rounded_rectangle([x - 6, 28, x + 196, 182], radius=14, fill=(245, 245, 245, 255))
+            im.paste(dr, (x, 34))
+            x += 214
+        except Exception as e:  # noqa: BLE001
+            print(f"   drapeau {code} indisponible ({str(e)[:60]})")
     b = io.BytesIO()
     im.convert("RGB").save(b, "JPEG", quality=92)
+    if b.tell() > 1_900_000:
+        b = io.BytesIO()
+        im.convert("RGB").save(b, "JPEG", quality=82)
     return b.getvalue()
 
 
-def meilleure(chemin, titre, ar=False, journal=print):
-    """Juge la miniature ; si elle est faible (FR), en fabrique une meilleure et garde la meilleure des deux.
-    Réécrit le fichier si le remplacement gagne. Renvoie une phrase pour le résumé du run."""
+def pays(texte):
+    t = texte.lower()
+    n = sorted(((sum(t.count(k) for k in kws), c) for c, kws in PAYS.items()), reverse=True)
+    return [c for v, c in n[:1] if v]
+
+
+def creer(titre, contexte="", ar=False, journal=print):
+    """(octets de la meilleure miniature créée, son jugement) ; (None, None) si l'IA image n'a rien donné."""
+    cle = _cle()
+    if not cle:
+        return None, None
+    d = _json_texte(cle, DIRECTION.format(chaine="Gulf Think-Tank (arabe, pays du Golfe)" if ar else "Le Journal du NON (français)",
+                                          titre=titre, contexte=(contexte or "(le titre seul)")[:2500],
+                                          langue="arabe parlé simple" if ar else "français", n=NB_ESSAIS))
+    codes = pays(f"{titre} {contexte}") if ar else []
+    vedette = str(d.get("vedette") or "sujet").lower()
+    photo = photo_personne(cle, d["personne"], journal) if vedette == "personne" and d.get("personne") else None
+    portrait = vedette == "moi" and not ar
+    meilleur, jm = None, None
+    for scene in (d.get("scenes") or [titre])[:NB_ESSAIS]:
+        fond = image_ia(cle, scene, ar, portrait)
+        if not fond:
+            continue
+        essai = composer(fond, d, ar, codes, portrait, photo)
+        j = juger(essai, titre, ar) or {"note": 0}
+        journal(f"   🎨 miniature créée : « {d.get('accroche')} » → jury {j['note']:.0f}/10")
+        if meilleur is None or j["note"] > jm["note"]:
+            meilleur, jm = essai, j
+        if j["note"] >= 9:
+            break
+    return meilleur, jm
+
+
+def meilleure(chemin, titre, ar=False, journal=print, contexte=""):
+    """Remplace la miniature (ou la crée si elle manque) par une miniature CRÉÉE par l'IA. Jamais bloquant : si l'IA image
+    ne répond pas, l'ancienne image reste et le résumé du run le DIT."""
+    ar = ar or bool(AR_RE.search(titre or ""))
+    chemin = str(chemin)
     try:
         orig = open(chemin, "rb").read()
     except OSError:
-        return ""
-    j = juger(orig, titre, ar)
-    if not j:
-        return "jury miniature indisponible (miniature d'origine)"
-    base = f"jury {j['note']:.0f}/10"
-    if not defaut_grave(j, ar):
-        return f"miniature validée ({base})"
-    defauts = "; ".join((j.get("defauts") or [])[:3])
-    journal(f"   ⚠ miniature faible ({base}) : {defauts}")
-    if ar:
-        return f"⚠ miniature faible ({base} : {defauts[:120]}) — gardée (chaîne arabe : pas de remplacement automatique)"
+        orig = None
+    marque = chemin + ".ia"
+    if orig and os.path.exists(marque) and open(marque).read() == str(len(orig)):
+        return "miniature déjà créée par l'IA"
     try:
-        neuve = fabriquer_fr(orig, j)
+        neuve, j = creer(titre, contexte, ar, journal)
     except Exception as e:  # noqa: BLE001
-        return f"⚠ miniature faible ({base}), remplacement impossible ({str(e)[:80]})"
-    j2 = juger(neuve, titre, ar)
-    n2 = j2["note"] if j2 else 0
-    if j2 and (n2 > j["note"] or (defaut_grave(j, ar) and not defaut_grave(j2, ar))):
-        open(chemin, "wb").write(neuve)
+        neuve, j = None, None
+        journal(f"   miniature IA : {str(e)[:200]}")
+    if not neuve:
+        return "⚠ miniature IA NON créée (clé payante absente ou IA image sans réponse) — ancienne image gardée : change-la dans Studio"
+    if orig:
         try:
-            open(re.sub(r"\.jpe?g$", "", str(chemin)) + "-avant-jury.jpg", "wb").write(orig)
+            open(re.sub(r"\.jpe?g$", "", chemin) + "-avant-ia.jpg", "wb").write(orig)
         except OSError:
             pass
-        return f"🖼️ miniature REMPLACÉE par le jury ({j['note']:.0f}/10 → {n2:.0f}/10 ; défauts corrigés : {defauts[:140]})"
-    return f"⚠ miniature faible ({base}), le remplacement n'était pas meilleur ({n2:.0f}/10) — d'origine gardée"
+    open(chemin, "wb").write(neuve)
+    open(marque, "w").write(str(len(neuve)))
+    note = j["note"] if j else 0
+    faible = f" — ⚠ sous {SEUIL:.0f}/10, à vérifier dans Studio" if note < SEUIL else ""
+    return f"🎨 miniature créée par l'IA (jury {note:.0f}/10){faible}"
 
 
 if __name__ == "__main__":
