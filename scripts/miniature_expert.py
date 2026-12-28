@@ -130,7 +130,6 @@ def _police(taille):
 # ajouté tel quel (jamais redessiné). L'IA ne dessine JAMAIS de personne réelle (risque de faux) ni de texte.
 MODELES_IMAGE = [m for m in (os.getenv("MINIATURE_IMAGE_MODEL", "").strip(), "gemini-3-pro-image", "gemini-3.1-flash-image") if m]
 NB_ESSAIS = int(os.getenv("MINIATURE_ESSAIS") or 2)
-CIBLE = float(os.getenv("MINIATURE_CIBLE") or 8)   # sous cette note du jury, un 2e tour est lancé
 DRAPEAU = "https://raw.githubusercontent.com/MaxMcNeil/Montage-LV-final/main/medias/drapeaux/{}.png"
 PAYS = {"sa": ("السعودي", "الرياض", "جدة", "saudi"), "om": ("سلطنة عمان", "العماني", "مسقط", "oman"),
         "kw": ("الكويت", "kuwait"), "ae": ("الإمارات", "الاماراتي", "دبي", "أبوظبي", "emirat"), "qa": ("قطر", "الدوحة", "qatar"),
@@ -357,38 +356,25 @@ def creer(titre, contexte="", ar=False, journal=print):
     cle = _cle()
     if not cle:
         return None, None
-    consigne = (DIRECTION.format(chaine="Gulf Think-Tank (arabe, pays du Golfe)" if ar else "Le Journal du NON (français)",
+    d = _json_texte(cle, DIRECTION.format(chaine="Gulf Think-Tank (arabe, pays du Golfe)" if ar else "Le Journal du NON (français)",
                                           titre=titre, contexte=(contexte or "(le titre seul)")[:2500],
                                           langue="arabe parlé simple" if ar else "français", n=NB_ESSAIS))
-    d = _json_texte(cle, consigne)
     codes = pays(f"{titre} {contexte}") if ar else []
     vedette = str(d.get("vedette") or "sujet").lower()
     photo = photo_personne(cle, d["personne"], journal) if vedette == "personne" and d.get("personne") else None
     portrait = vedette == "moi" and not ar
-    meilleur, jm, defauts = None, None, []
-    for tour in range(2):                    # 2e tour seulement si le jury n'est pas convaincu : il repart de ses reproches
-        if tour:
-            if jm is None or jm["note"] >= CIBLE:
-                break
-            try:
-                d2 = _json_texte(cle, consigne + f"\nLes essais précédents (accroche « {d.get('accroche')} ») ont été notés "
-                                 f"{jm['note']:.0f}/10. Reproches : {'; '.join(defauts)[:800]}. Change d'accroche et de scènes.")
-                d = {**d, **{k: d2[k] for k in ("accroche", "fort", "label", "scenes") if d2.get(k)}}
-            except Exception as e:  # noqa: BLE001 - le 1er tour reste
-                journal(f"   2e tour impossible : {str(e)[:120]}")
-                break
-        for scene in (d.get("scenes") or [titre])[:NB_ESSAIS]:
-            fond = image_ia(cle, scene, ar, portrait)
-            if not fond:
-                continue
-            essai = composer(fond, d, ar, codes, portrait, photo)
-            j = juger(essai, titre, ar) or {"note": 0}
-            defauts += [str(x) for x in (j.get("defauts") or [])]
-            journal(f"   🎨 miniature créée : « {d.get('accroche')} » → jury {j['note']:.0f}/10")
-            if meilleur is None or j["note"] > jm["note"]:
-                meilleur, jm = essai, j
-            if j["note"] >= 9:
-                return meilleur, jm
+    meilleur, jm = None, None
+    for scene in (d.get("scenes") or [titre])[:NB_ESSAIS]:
+        fond = image_ia(cle, scene, ar, portrait)
+        if not fond:
+            continue
+        essai = composer(fond, d, ar, codes, portrait, photo)
+        j = juger(essai, titre, ar) or {"note": 0}
+        journal(f"   🎨 miniature créée : « {d.get('accroche')} » → jury {j['note']:.0f}/10")
+        if meilleur is None or j["note"] > jm["note"]:
+            meilleur, jm = essai, j
+        if j["note"] >= 9:
+            break
     return meilleur, jm
 
 
