@@ -2,7 +2,8 @@ name: Tableau de bord YouTube
 
 # Ce que tes vidéos font VRAIMENT : vues, heures regardées, abonnés gagnés/perdus par vidéo, rétention (la minute où les gens
 # partent), d'où vient ton public — et des constats chiffrés. AUCUNE IA, aucun quota Gemini/Groq : seulement les statistiques
-# YouTube (gratuites). Lancement à la main uniquement.
+# YouTube (gratuites). Lancement automatique mercredi, vendredi et dimanche vers 6 h (les 2 chaînes, 28 jours) — c'est lui
+# qui nourrit les créneaux des Premières — et à la main quand tu veux (une chaîne, la période de ton choix).
 #
 # OÙ LIRE LE RÉSULTAT :
 #   1) directement dans ce run (onglet Summary, lisible dans l'appli GitHub) ;
@@ -11,6 +12,8 @@ name: Tableau de bord YouTube
 # PREMIÈRE FOIS : il faut une autorisation Google qui permet de LIRE les statistiques (voir README, section
 # « Tableau de bord YouTube ») — sinon le run s'arrête tout de suite avec la marche à suivre.
 on:
+  schedule:
+    - cron: "7 5 * * 0,3,5"    # mer., ven., dim. 05:07 UTC = 6 h 07 à Paris l'hiver (7 h 07 à l'heure d'été)
   workflow_dispatch:
     inputs:
       chaine:
@@ -28,7 +31,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: tableau-${{ inputs.chaine }}
+  group: tableau-${{ github.event_name }}-${{ inputs.chaine }}
   cancel-in-progress: true
 
 env:
@@ -39,6 +42,10 @@ jobs:
   tableau:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:   # automatique : les deux chaînes ; à la main : celle choisie
+        chaine: ${{ github.event_name == 'schedule' && fromJSON('["fr","ar"]') || fromJSON(startsWith(inputs.chaine, 'ar') && '["ar"]' || '["fr"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -49,9 +56,9 @@ jobs:
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          GOOGLE_REFRESH_TOKEN: ${{ startsWith(inputs.chaine, 'ar') && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
-          JOURS: ${{ inputs.periode }}
-          CHAINE: ${{ startsWith(inputs.chaine, 'ar') && 'ar' || 'fr' }}
+          GOOGLE_REFRESH_TOKEN: ${{ matrix.chaine == 'ar' && secrets.GOOGLE_REFRESH_TOKEN_AR || secrets.GOOGLE_REFRESH_TOKEN }}
+          JOURS: ${{ inputs.periode || '28' }}
+          CHAINE: ${{ matrix.chaine }}
           PUBLI_TOKEN: ${{ secrets.PUBLI_TOKEN }}   # coûts de production (artifacts des autres dépôts)
         run: |
           [ -n "$GOOGLE_REFRESH_TOKEN" ] || { echo "::error::Autorisation Google absente pour cette chaîne (voir README, section « Tableau de bord YouTube »)."; exit 1; }
@@ -62,7 +69,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG=tableau-de-bord-${{ startsWith(inputs.chaine, 'ar') && 'ar' || 'fr' }}
+          TAG=tableau-de-bord-${{ matrix.chaine }}
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Tableau de bord YouTube (${TAG##*-})" \
             --notes "Remplacé à chaque lancement du workflow « Tableau de bord YouTube ». Ouvre tableau.html dans Brave." --latest=false
           gh release upload "$TAG" out/tableau.html out/tableau.json --clobber
