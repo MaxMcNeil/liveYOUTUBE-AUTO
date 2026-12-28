@@ -406,8 +406,20 @@ def programmer():
     from video_programmee import creneau_48h
     score = {int(k): len(jours) - i for i, k in enumerate(jours)}
     cr, p48, jours_pris = [], set(pris), set()
+    h_rep, poids_rep = os.environ.get("HEURE_VIDEO") or H_REP, None
+    if not AR and not os.environ.get("HEURE_VIDEO") and not os.environ.get("HEURE_REPORTAGES"):
+        # (28/12/2026) reportages FR = Premières : mêmes créneaux que les Premières (table par jour + heures apprises sur la chaîne)
+        from video_programmee import table_jours, PREMIERE_FR, POIDS_PREMIERE_FR, heures_apprises
+        h_rep, note_h = heures_apprises(table_jours("CRENEAUX_PREMIERE_FR", PREMIERE_FR))
+        poids_rep = POIDS_PREMIERE_FR
+        try:
+            score = {int(k): v for k, v in (json.load(open("tableau.json", encoding="utf-8")).get("jours") or {}).items()} or score
+        except Exception:  # noqa: BLE001
+            pass
+        if note_h:
+            print(f"Créneaux des reportages : {note_h}")
     for _ in reps:
-        t, pourquoi = creneau_48h(score, os.environ.get("HEURE_VIDEO") or H_REP, p48, maintenant, TZ, jours_pris)
+        t, pourquoi = creneau_48h(score, h_rep, p48, maintenant, TZ, jours_pris, poids=poids_rep)
         cr.append(t); p48.add(t); jours_pris.add(t.date())
         print(f"Reportage → {t:%d/%m %H:%M} (pic d'audience, 48 h maximum)")
     cs = creneaux_shorts(len(shorts), pris | set(cr), maintenant, int(os.environ.get("SHORTS_PAR_JOUR") or ("2" if AR else "1")))
