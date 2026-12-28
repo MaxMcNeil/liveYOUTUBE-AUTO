@@ -216,6 +216,11 @@ Pour CHACUN, écris en français :
 - "question" : une question ouverte au public sur ce sujet (jamais « écrivez X si… », jamais « likez »)
 Puis "fil" : 9 dépêches (autres que les 3) : {{"idx", "titre" (8 à 12 mots, percutant, fidèle), "ligne" (une phrase, fidèle)}}.
 Parle des Français à la 3e personne ou au « vous », jamais « nous ».
+FRANÇAIS DE LA RUE (règle de la chaîne, PRIORITAIRE) pour "choc", "faits", "pourquoi", "contexte", "question" et "ligne" :
+comme on parle pour de vrai, jamais comme au journal télé. Sans « ne » (« c'est pas », « y a rien »), « ça » jamais « cela »,
+« y a », « du coup », « bref », mots de tous les jours (le fric, le boulot, une magouille), phrases courtes, questions directes
+sans inversion. Interdits : « selon », « par ailleurs », « en effet », « toutefois », « cependant », le passé simple.
+Les faits, chiffres, noms et citations restent exacts.
 Réponds en JSON : {{"alertes": [...], "fil": [...]}}"""
 
 
