@@ -327,8 +327,18 @@ def envoyer():
                 resume(f"### ⏭️ Déjà sur « {nom} » : https://youtu.be/{v['id']} — rien n'est renvoyé.")
                 print(f"Déjà sur la chaîne : https://youtu.be/{v['id']} — rien n'est renvoyé.")
                 return
-    # créneau : celui demandé, sinon le meilleur jour du public (tableau de bord) à l'heure des vidéos
+    # 🎬 CHAÎNE FR : UNE SEULE Première par semaine (28/12/2026). Semaine déjà prise → rien n'est envoyé (la vidéo reste dans
+    # sa release) ; une date donnée à la main (QUAND) passe outre. Podcasts et chaîne arabe : non concernés.
     quand_txt = (os.environ.get("QUAND") or "").strip()
+    if not A.AR and not f.get("podcast") and not quand_txt and os.environ.get("PREMIERES_PAR_SEMAINE", "1") != "0":
+        d_ = A.premiere_recente()
+        if d_:
+            resume(f"### ⏸️ Première de la semaine déjà prise (le {d_.astimezone(A.PARIS):%d/%m %H:%M}) — « {f['titre']} » non envoyée",
+                   "Une seule Première par semaine sur Le Journal du NON. La vidéo reste dans sa release ; pour la sortir quand même, "
+                   "relance ce workflow avec une date (champ « quand »).")
+            print(f"Première de la semaine déjà prise ({d_:%d/%m}) : rien n'est envoyé.")
+            return
+    # créneau : celui demandé, sinon le meilleur jour du public (tableau de bord) à l'heure des vidéos
     if quand_txt:
         try:
             quand = dt.datetime.strptime(quand_txt, "%Y-%m-%d %H:%M").replace(tzinfo=A.PARIS)

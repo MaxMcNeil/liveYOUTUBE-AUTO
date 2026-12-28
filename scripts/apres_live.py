@@ -153,6 +153,43 @@ def deja_programmes():
     return pris
 
 
+def premiere_recente(jours=7):
+    """(28/12/2026, chaîne FR) UNE Première par semaine : date de la dernière vidéo LONGUE (plus de 3 min, hors directs) sortie
+    dans les 7 derniers jours ou déjà programmée — None si la semaine est libre. En cas de doute (API muette) : None."""
+    try:
+        r = api("GET", f"{API_D}/channels", params={"part": "contentDetails", "mine": "true"}).json()
+        up = r["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        ids = [x["contentDetails"]["videoId"] for x in api("GET", f"{API_D}/playlistItems", params={"part": "contentDetails", "playlistId": up, "maxResults": 50}).json().get("items", [])]
+        if not ids:
+            return None
+        lim = dt.datetime.now(TZ) - dt.timedelta(days=jours)
+        dern = None
+        for v in api("GET", f"{API_D}/videos", params={"part": "status,snippet,contentDetails,liveStreamingDetails", "id": ",".join(ids)}).json().get("items", []):
+            if "liveStreamingDetails" in v:
+                continue
+            m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", v["contentDetails"].get("duration") or "")
+            if not m or sum(int(x or 0) * k for x, k in zip(m.groups(), (86400, 3600, 60, 1))) <= 180:
+                continue
+            t = v["status"].get("publishAt") or v["snippet"].get("publishedAt")
+            if t:
+                q = dt.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(TZ)
+                if q >= lim and (dern is None or q > dern):
+                    dern = q
+        return dern
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::Première de la semaine non vérifiée ({str(e)[:100]})")
+        return None
+
+
+def duree_fichier(f):
+    try:
+        import subprocess
+        return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f],
+                                    capture_output=True, text=True, timeout=60).stdout.strip() or 0)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
 def creneaux(jours_pref, heure, n, pris, apres):
     """n créneaux : jours ouvrés (lun→ven), les meilleurs jours du public d'abord (dans les 7 jours qui suivent)."""
     hh, mm = (int(x) for x in heure.split(":"))
@@ -401,6 +438,26 @@ def programmer():
     jours = (P.get("stats") or {}).get("jours") or []
     reps = [x for x in P["videos"] if x["type"] == "reportage" and x["fichier"] not in fait]
     shorts = [x for x in P["videos"] if x["type"] == "short" and x["fichier"] not in fait]
+    # 🎬 CHAÎNE FR : UNE SEULE Première par semaine, la meilleure (28/12/2026 — 2 Premières/mois faisaient 330 vues à elles deux).
+    # Semaine déjà prise (Première sortie il y a moins de 7 jours ou déjà programmée) → aucun reportage envoyé, gardés dans le
+    # paquet. Sinon, un seul : celui qui dure le plus près de 10 min (le plus complet), les autres restent dans le paquet.
+    note_hebdo = ""
+    if reps and not AR and not P.get("podcast") and os.environ.get("PREMIERES_PAR_SEMAINE", "1") != "0":
+        d_ = premiere_recente()
+        if d_ and not any(r_["type"] == "reportage" for r_ in P["videos"] if r_["fichier"] in fait):
+            note_hebdo = (f"🎬 Première de la semaine déjà prise (le {d_.astimezone(PARIS):%d/%m}) : {len(reps)} reportage(s) gardé(s) dans le "
+                          "paquet, pas envoyé(s) — une seule Première par semaine.")
+            reps = []
+        elif any(r_["type"] == "reportage" for r_ in P["videos"] if r_["fichier"] in fait):
+            reps = []          # la Première de ce live est déjà partie (relance) : pas de deuxième
+        elif len(reps) > 1:
+            dur = {x["fichier"]: duree_fichier(f"paquet/{x['fichier']}") for x in reps}
+            best = min(reps, key=lambda x: (abs(dur[x["fichier"]] - 600), -dur[x["fichier"]]))
+            note_hebdo = (f"🎬 Une seule Première cette semaine : « {best['titre']} » ({dur[best['fichier']] / 60:.0f} min) ; "
+                          f"{len(reps) - 1} autre(s) reportage(s) gardé(s) dans le paquet.")
+            reps = [best]
+        if note_hebdo:
+            print(note_hebdo)
     # REPORTAGES = vidéos HORIZONTALES : comme les Premières, au pic d'audience dans les 48 h (un par jour, meilleurs jours
     # du public d'abord, à l'heure de pointe HEURE_VIDEO_FR / _AR) — plus jamais repoussés à la semaine suivante
     from video_programmee import creneau_48h
@@ -482,7 +539,8 @@ def programmer():
         print(f"::warning::production.json non écrit ({e})")
     resume(f"### 📅 Programmé sur YouTube ({'Gulf Think-Tank' if AR else 'Le Journal du NON'})", "",
            "| | Titre | Sortie | Lien |", "|---|---|---|---|", *lignes, "",
-           "Vidéos en **privé programmé** : YouTube les publie seul au créneau. Tu peux tout changer dans YouTube Studio.")
+           "Vidéos en **privé programmé** : YouTube les publie seul au créneau. Tu peux tout changer dans YouTube Studio.",
+           *([""] + [note_hebdo] if note_hebdo else []))
 
 
 def poster():
