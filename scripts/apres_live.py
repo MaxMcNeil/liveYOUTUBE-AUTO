@@ -25,6 +25,9 @@ import requests
 
 API_D = "https://www.googleapis.com/youtube/v3"
 UP = "https://www.googleapis.com/upload/youtube/v3"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import regle_publication  # noqa: E402 - RÈGLE ABSOLUE de publication (29/12/2026)
+
 CH = os.environ.get("CHAINE", "fr").strip().lower()[:2]
 AR = CH == "ar"
 TZ = ZoneInfo("Asia/Riyadh" if AR else "Europe/Paris")
@@ -192,7 +195,7 @@ def creneaux_shorts(n, pris, apres, par_jour=2):
     return sorted(out)
 
 
-def envoyer(fichier, meta, quand):
+def envoyer(fichier, meta, quand, genre="long"):
     # référencement commun (seo.py) : mots internes retirés, 3 villes du pays du sujet, limites YouTube, chapitres valides
     try:
         import seo
@@ -208,8 +211,8 @@ def envoyer(fichier, meta, quand):
         print(f"  référencement ignoré ({str(e)[:80]})")
     corps = {"snippet": {"title": meta["titre"][:100], "description": meta["description"][:4900], "tags": meta.get("tags_yt", [])[:30],
                          "categoryId": CATEGORIE, "defaultLanguage": CH, "defaultAudioLanguage": CH},
-             "status": {"privacyStatus": "private", "publishAt": quand.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-                        "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}}
+             "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False,
+                        **({"publishAt": quand.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")} if quand else {})}}
     taille = os.path.getsize(fichier)
     r = api("POST", f"{UP}/videos", params={"uploadType": "resumable", "part": "snippet,status"}, json=corps,
             headers={"X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(taille)})
@@ -223,6 +226,7 @@ def envoyer(fichier, meta, quand):
             if r.status_code in (200, 201):
                 vid = r.json()["id"]
                 regler(vid)
+                regle_publication.apres_envoi(sys.modules[__name__], vid, genre)
                 return vid
             time.sleep(15 * (essai + 1))
     raise RuntimeError(f"envoi échoué (HTTP {r.status_code} : {r.text[:300]})")
@@ -396,37 +400,13 @@ def programmer():
     except Exception:
         fait = {}
     chapitres_replay(P)
-    pris = deja_programmes()
-    maintenant = dt.datetime.now(TZ)
-    jours = (P.get("stats") or {}).get("jours") or []
+    # REPORTAGES d'abord (formats longs), puis les Shorts : chaque créneau est calculé juste avant l'envoi, avec la règle
     reps = [x for x in P["videos"] if x["type"] == "reportage" and x["fichier"] not in fait]
     shorts = [x for x in P["videos"] if x["type"] == "short" and x["fichier"] not in fait]
-    # REPORTAGES = vidéos HORIZONTALES : comme les Premières, au pic d'audience dans les 48 h (un par jour, meilleurs jours
-    # du public d'abord, à l'heure de pointe HEURE_VIDEO_FR / _AR) — plus jamais repoussés à la semaine suivante
-    from video_programmee import creneau_48h
-    score = {int(k): len(jours) - i for i, k in enumerate(jours)}
-    cr, p48, jours_pris = [], set(pris), set()
-    h_rep, poids_rep = os.environ.get("HEURE_VIDEO") or H_REP, None
-    if not AR and not os.environ.get("HEURE_VIDEO") and not os.environ.get("HEURE_REPORTAGES"):
-        # (28/12/2026) reportages FR = Premières : mêmes créneaux que les Premières (table par jour + heures apprises sur la chaîne)
-        from video_programmee import table_jours, PREMIERE_FR, POIDS_PREMIERE_FR, heures_apprises
-        h_rep, note_h = heures_apprises(table_jours("CRENEAUX_PREMIERE_FR", PREMIERE_FR))
-        poids_rep = POIDS_PREMIERE_FR
-        try:
-            score = {int(k): v for k, v in (json.load(open("tableau.json", encoding="utf-8")).get("jours") or {}).items()} or score
-        except Exception:  # noqa: BLE001
-            pass
-        if note_h:
-            print(f"Créneaux des reportages : {note_h}")
-    for _ in reps:
-        t, pourquoi = creneau_48h(score, h_rep, p48, maintenant, TZ, jours_pris, poids=poids_rep)
-        cr.append(t); p48.add(t); jours_pris.add(t.date())
-        print(f"Reportage → {t:%d/%m %H:%M} (pic d'audience, 48 h maximum)")
-    cs = creneaux_shorts(len(shorts), pris | set(cr), maintenant, int(os.environ.get("SHORTS_PAR_JOUR") or ("2" if AR else "1")))
+    dernier_long = None
     lignes = []
     quota_epuise = False
-    plan = list(zip(reps, cr)) + list(zip(shorts, cs))
-    for x, quand in plan:
+    for x in reps + shorts:
         f = f"paquet/{x['fichier']}"
         if not os.path.exists(f):
             print(f"::warning::{x['fichier']} absent du paquet : ignoré")
@@ -435,9 +415,11 @@ def programmer():
             print("::warning::temps du run presque écoulé : relance « Après le live → programmer » pour la suite (rien ne sera envoyé deux fois)")
             break
         desc = x["description"]
+        genre = "short" if x["type"] == "short" else "long"
+        quand, _ = regle_publication.placer(sys.modules[__name__], genre, parent=dernier_long if genre == "short" else None)
         # lien vers la vidéo complète : le reportage s'il sort avant ce Short, sinon le replay du direct
         lien = next((fait[r["fichier"]]["url"] for r in P["videos"] if r["type"] == "reportage" and r["fichier"] in fait
-                     and fait[r["fichier"]]["quand"] <= quand.isoformat()), None) or P.get("replay")
+                     and quand and fait[r["fichier"]]["quand"] and fait[r["fichier"]]["quand"] <= quand.isoformat()), None) or P.get("replay")
         if x["type"] == "short" and lien:
             desc = desc.replace("{LIEN}", lien)
         if "{LIEN}" in desc and not P.get("replay"):
@@ -454,7 +436,7 @@ def programmer():
         desc = desc.replace("{LIEN}", P.get("replay") or "").strip()
         _choisir_playlist(P, x["type"])
         try:
-            vid = envoyer(f, {**x, "description": desc}, quand)
+            vid = envoyer(f, {**x, "description": desc}, quand, genre=genre)
         except Exception as e:
             print(f"::error::{x['fichier']} : {e}")
             lignes.append(f"| ❌ | {x['titre']} | — | {str(e)[:80]} |")
@@ -463,7 +445,9 @@ def programmer():
                 break
             continue
         url = f"https://youtu.be/{vid}"
-        fait[x["fichier"]] = {"id": vid, "url": url, "quand": quand.isoformat()}
+        fait[x["fichier"]] = {"id": vid, "url": url, "quand": quand.isoformat() if quand else ""}
+        if genre == "long":
+            dernier_long = quand
         json.dump(fait, open("paquet/programme.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         note = ""
         if x.get("type") != "short":   # 🎨 miniature créée par l'IA pour chaque publication (hors Shorts)
@@ -480,9 +464,10 @@ def programmer():
             r = requests.post(f"{UP}/thumbnails/set", params={"videoId": vid}, headers={"Authorization": f"Bearer {TOK}", "Content-Type": "image/jpeg"},
                               data=open(f"paquet/{x['miniature']}", "rb").read(), timeout=120)
             note = "miniature ✓" if r.status_code == 200 else f"miniature refusée ({r.status_code})"
-        p = quand.astimezone(PARIS)
-        lignes.append(f"| {'📼' if x['type'] == 'reportage' else '🎬'} | {x['titre']} | {JOURS[p.weekday()]} {p:%d/%m %H:%M} (Paris) | {url} {note} |")
-        print(f"✓ {x['titre']} → {p:%d/%m %H:%M} Paris — {url}")
+        p = quand.astimezone(PARIS) if quand else None
+        sortie = f"{JOURS[p.weekday()]} {p:%d/%m %H:%M} (Paris)" if p else "privé, sans date"
+        lignes.append(f"| {'📼' if x['type'] == 'reportage' else '🎬'} | {x['titre']} | {sortie} | {url} {note} |")
+        print(f"✓ {x['titre']} → {sortie} — {url}")
     if quota_epuise:
         alerte_quota()
     # qui a fabriqué quoi (tableau de bord : coût de chaque vidéo / Short vs ce qu'elle a rapporté)
@@ -506,6 +491,10 @@ def poster():
     global TOK
     if CH == "ar":       # chaîne arabe : jamais de Short moutons (25/12/2026), seul le post Communauté est gardé
         print("Chaîne arabe : Short moutons non publié (règle du 25/12/2026).")
+        return
+    if (os.environ.get("SHORT_AVANT_LIVE") or "").strip().lower() != "oui":
+        resume("### 🐑 Short d'avant-live non publié", "Ta règle du 29/12 : jamais de Short le jour d'un live. Le post Communauté reste.")
+        print("Short d'avant-live non publié (règle : jamais de Short le jour d'un live).")
         return
     TOK = jeton()
     f = os.path.join("paquet", os.environ["FICHIER"])
@@ -535,7 +524,7 @@ def poster():
             matin += dt.timedelta(days=1)
         print(f"🌙 {quand:%d/%m %H:%M} tombe en pleine nuit pour le public ({'Riyad' if AR else 'Paris'}) → décalé au réveil : {matin:%d/%m %H:%M}")
         quand = matin
-    vid = envoyer(f, {"titre": os.environ.get("TITRE") or ("🐑" if AR else "🐑 Ce soir en direct"), "description": desc, "tags_yt": tags}, quand)
+    vid = envoyer(f, {"titre": os.environ.get("TITRE") or ("🐑" if AR else "🐑 Ce soir en direct"), "description": desc, "tags_yt": tags}, quand, genre="short")
     resume(f"### 🐑 Short d'avant-live programmé : {JOURS[quand.weekday()]} {quand:%d/%m %H:%M} ({'Riyad' if AR else 'Paris'})",
            f"https://youtu.be/{vid}")
     print(f"Short programmé : https://youtu.be/{vid} — {quand:%d/%m %H:%M}")

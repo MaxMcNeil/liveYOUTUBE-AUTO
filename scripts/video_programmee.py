@@ -481,26 +481,9 @@ def envoyer():
     elif anciennes and quand_iso(anciennes[0]["status"]["publishAt"]) > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=20):
         quand = quand_iso(anciennes[0]["status"]["publishAt"]).astimezone(A.TZ)
         print(f"Version corrigée : elle reprend le créneau de l'ancienne ({quand:%d/%m %H:%M})")
-    elif f.get("short"):
-        quand = creneau_short(A, dt.datetime.now(A.TZ))
-        print(f"Créneau Short : {quand:%d/%m %H:%M} ({A.TZ.key})")
-    else:
-        try:
-            score = json.load(open("tableau.json", encoding="utf-8")).get("jours") or {}
-        except Exception:  # noqa: BLE001
-            score = {}
-        heure, poids = os.environ.get("HEURE_VIDEO") or A.H_REP, None
-        if not A.AR:     # FR : le créneau top de CHAQUE jour (plus une seule heure fixe)
-            heure, poids = table_jours("CRENEAUX_PREMIERE_FR", PREMIERE_FR), POIDS_PREMIERE_FR
-            if not os.environ.get("CRENEAUX_PREMIERE_FR"):      # une table donnée à la main reste prioritaire
-                heure, note_h = heures_apprises(heure)
-                if note_h:
-                    print(f"Créneaux des Premières : {note_h}")
-        jours_pris = premieres_prevues(A)
-        quand, pourquoi = creneau_48h(score, heure, A.deja_programmes(), dt.datetime.now(A.TZ), A.TZ, dates_exclues=jours_pris, poids=poids)
-        if jours_pris:
-            print(f"Jour(s) déjà pris par une autre Première : {', '.join(sorted(d.strftime('%d/%m') for d in jours_pris))}")
-        print(f"Créneau : {quand:%d/%m %H:%M} ({A.TZ.key}) — {pourquoi}")
+    else:                                  # RÈGLE ABSOLUE de publication (29/12/2026) : un seul endroit décide
+        quand, _ = A.regle_publication.placer(A, "short" if f.get("short") else "long",
+                                             ignorer=tuple(v["id"] for v in anciennes))
     total, tags = 0, []
     for t in f["tags"]:
         if total + len(t) + 2 > 480:
@@ -511,7 +494,10 @@ def envoyer():
         A.PLAYLIST_FR = os.environ.get("PLAYLIST_PODCAST_FR") or PLAYLIST_PODCAST_FR
         A._PL.clear()
         print(f"🎙️ Épisode de podcast → playlist « {A.PLAYLIST_FR} »")
-    vid = A.envoyer(str(P / f["video"]), {"titre": f["titre"], "description": f["description"], "tags_yt": tags}, quand)
+    if quand_txt:
+        print("::warning::date imposée à la main : ta règle de publication n'est pas appliquée à cet envoi")
+    vid = A.envoyer(str(P / f["video"]), {"titre": f["titre"], "description": f["description"], "tags_yt": tags}, quand,
+                    genre="short" if f.get("short") else "long")
     for v in anciennes:                      # seulement APRÈS l'envoi réussi : jamais de créneau laissé vide
         if deprogrammer(A, v):
             msg = f"♻ Ancienne version déprogrammée (gardée en privé, à supprimer quand tu veux) : https://youtu.be/{v['id']}"
@@ -543,6 +529,11 @@ def envoyer():
         liens = lier_shorts(A, vid, f["video"], f["langue"])
     except Exception as e:  # noqa: BLE001 - jamais bloquant : la Première est déjà programmée
         liens = f"⚠ lien vers les Shorts non ajouté ({str(e)[:150]})"
+    if not quand:
+        resume(f"### 📥 Envoyée en privé SANS DATE sur « {nom} »", "", f"- **{f['titre']}** — https://youtu.be/{vid}",
+               "- ta règle de publication ne laisse pas de place à temps : choisis la date dans YouTube Studio")
+        print(f"✓ {f['titre']} → privé sans date — https://youtu.be/{vid}")
+        return
     p = quand.astimezone(A.PARIS)
     if f.get("short"):
         resume(f"### ⚡ Short programmé sur « {nom} »", "", f"- **{f['titre']}**",
@@ -687,7 +678,19 @@ def direct():
     source = "dernier résultat Faceless live arabic (Push-overlay)" if "aceless" in src else "dernier résultat Montage LV final (version verticale)"
     chaine = "ar — Gulf think-tank" if f["langue"] == "ar" else "fr — Le Journal du NON"
     ar = f["langue"] == "ar"
-    quand, info = creneau_direct(A, ar)
+    # RÈGLE ABSOLUE : un direct est un format long (ni le même jour qu'une autre sortie, ni à moins de 3 jours d'un long)
+    R = A.regle_publication
+    interdits = set()
+    ev, auj = R.evenements(A), dt.datetime.now(A.TZ).date()
+    for k in range(3):
+        d = auj + dt.timedelta(days=k)
+        if (any(e["quand"].astimezone(A.TZ).date() == d or (e["genre"] == "long" and abs((e["quand"].astimezone(A.TZ).date() - d).days) < R.ECART_LONG)
+                for e in ev) or any((d + dt.timedelta(days=n)).weekday() in R.jours_live() for n in range(-2, 3))):
+            interdits.add(d)
+    if {auj + dt.timedelta(days=k) for k in range(3)} <= interdits:
+        resume("### 🛑 Direct automatique non lancé", "Ta règle de publication ne laisse aucun jour libre dans les 48 h.")
+        return
+    quand, info = creneau_direct(A, ar, pris=interdits)
     r = subprocess.run(["gh", "workflow", "run", "prerecorded-live-now.yml", "--repo", os.environ.get("GITHUB_REPOSITORY", f"{OWNER}/liveYOUTUBE-AUTO"),
                         "-f", f"source={source}", "-f", f"chaine={chaine}", "-f", "visibilite=public", "-f", f"quand={quand}"],
                        capture_output=True, text=True)

@@ -41,6 +41,11 @@ permissions:
   actions: write
 
 env:
+  JOURS_LIVE: ${{ vars.JOURS_LIVE }}                # RÈGLE de publication : jours réservés à tes lives (défaut samedi, dimanche)
+  RELAIS_SHORT: ${{ vars.RELAIS_SHORT }}            # « oui » = Short relais 3 h après sa vidéo longue
+  SHORT_AVANT_LIVE: ${{ vars.SHORT_AVANT_LIVE }}    # « oui » = republier le 🐑 (contraire à la règle)
+  CRENEAUX_PREMIERE_FR: ${{ vars.CRENEAUX_PREMIERE_FR }}   # heures de PIC, lundi → dimanche
+  CRENEAUX_SHORTS_FR: ${{ vars.CRENEAUX_SHORTS_FR }}
   GEMINI_PAYANTE: ${{ secrets.GEMINI_PAYANTE }}   # clé Gemini payante : si présente, seule clé IA utilisée
   IA_MODE: ${{ vars.IA_MODE }}                      # « gratuit » = ignorer la clé payante
   SOURCE: ${{ inputs.source || github.event.client_payload.source || 'Montage' }}
