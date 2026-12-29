@@ -112,6 +112,7 @@ def source_montage():
         gh("release", "download", rel["tag_name"], "--repo", repo, "--dir", str(P), "--clobber", *sum([["-p", x] for x in pats], []))
     f = fiche_plan((P / "PLAN.md").read_text(encoding="utf-8")) if (P / "PLAN.md").exists() else {"titre": "", "description": "", "tags": [], "langue": ""}
     f["short"] = bool(court)
+    f["fait_le"] = next((a.get("updated_at", "") for a in rel["assets"] if a["name"] == video), "")
     return f, video, mini, vertical, f"Montage LV final — release {rel['tag_name']} ({rel['published_at'][:16]} UTC)"
 
 
@@ -132,6 +133,7 @@ def source_faceless():
         gh("release", "download", "out-explainer", "--repo", repo, "--dir", str(P), "--clobber", *sum([["-p", x] for x in pats], []))
     meta = P / "youtube-metadata.txt"
     f = fiche_texte(meta.read_text(encoding="utf-8")) if meta.exists() else {"titre": "", "description": "", "tags": [], "langue": ""}
+    f["fait_le"] = date_fichier(repo, "out-explainer", video) if video else ""
     return f, video, mini, vertical, f"Faceless live arabic — {video or 'version verticale seule'}"
 
 
@@ -153,6 +155,7 @@ def source_build():
     pats = ([video] if not sans else []) + [fiche]
     gh("release", "download", tag, "--repo", repo, "--dir", str(P), "--clobber", *sum([["-p", x] for x in pats], []))
     f = fiche_texte((P / fiche).read_text(encoding="utf-8"))
+    f["fait_le"] = date_fichier(repo, tag, video)
     return f, video, None, False, f"Build Video — {video}"
 
 
@@ -364,6 +367,84 @@ def lier_shorts(A, vid, video, langue):
     return ""
 
 
+# ♻ VERSION CORRIGÉE (29/12/2026, demande du propriétaire) : un résultat PLUS RÉCENT que la Première encore programmée prend
+# sa place (même créneau) ; l'ancienne est déprogrammée (privée), jamais supprimée. Une vidéo déjà sortie n'est jamais touchée.
+SUIVI_TAG, SUIVI_FICHIER = "suivi-premieres", "premieres.json"
+
+
+def cle_source(video):
+    """Nom de l'enregistrement d'origine, seulement s'il est daté (sinon « moi.mp4 » confondrait deux vidéos différentes)."""
+    base = re.sub(r"-(HORIZONTAL|SHORT|VERTICAL)\.mp4$|\.mp4$", "", video or "")
+    return base if re.search(r"20\d{6}", base) else ""
+
+
+def quand_iso(t):
+    return dt.datetime.fromisoformat((t or "1970-01-01T00:00:00Z").replace("Z", "+00:00"))
+
+
+def date_fichier(repo, tag, nom):
+    try:
+        rel = json.loads(gh("api", f"repos/{repo}/releases/tags/{tag}"))
+        return next((a["updated_at"] for a in rel["assets"] if a["name"] == nom), "")
+    except Exception as e:  # noqa: BLE001 - sans date, on ne remplace jamais
+        print(f"  date du résultat inconnue ({str(e)[:80]})")
+        return ""
+
+
+def lire_suivi():
+    try:
+        gh("release", "download", SUIVI_TAG, "--repo", os.environ.get("GITHUB_REPOSITORY", ""), "--dir", str(P), "--clobber", "-p", SUIVI_FICHIER)
+        return json.loads((P / SUIVI_FICHIER).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - premier passage, ou release nettoyée : le titre suffit alors
+        return {}
+
+
+def noter_suivi(cle, vid):
+    if not cle:
+        return
+    try:
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        d = lire_suivi()
+        d.pop(cle, None)
+        d[cle] = vid
+        P.mkdir(exist_ok=True)
+        (P / SUIVI_FICHIER).write_text(json.dumps(dict(list(d.items())[-60:]), ensure_ascii=False), encoding="utf-8")
+        try:
+            gh("release", "view", SUIVI_TAG, "--repo", repo)
+        except Exception:  # noqa: BLE001
+            gh("release", "create", SUIVI_TAG, "--repo", repo, "--prerelease", "--title", "Suivi des Premières (automatique)",
+               "--notes", "Retient quelle Première vient de quel enregistrement, pour remplacer une version corrigée.")
+        gh("release", "upload", SUIVI_TAG, str(P / SUIVI_FICHIER), "--repo", repo, "--clobber")
+    except Exception as e:  # noqa: BLE001 - jamais bloquant : la Première est déjà programmée
+        print(f"::warning::suivi non enregistré ({str(e)[:100]})")
+
+
+def deja_la(videos, titre, id_suivi, fait_le, maintenant):
+    """→ (id à ne pas doubler ou None, [anciennes versions encore programmées, à remplacer])."""
+    anciennes = []
+    for v in videos:
+        if v["id"] != id_suivi and v["snippet"]["title"].strip().lower() != titre[:100].strip().lower():
+            continue
+        st = v.get("status") or {}
+        prevu = st.get("publishAt")
+        sortie = st.get("privacyStatus") != "private" or (prevu and quand_iso(prevu) <= maintenant + dt.timedelta(minutes=10))
+        plus_recent = bool(fait_le) and quand_iso(fait_le) > quand_iso(v["snippet"].get("publishedAt"))
+        if sortie or not plus_recent:
+            return v["id"], []
+        if prevu:
+            anciennes.append(v)
+    return None, anciennes
+
+
+def deprogrammer(A, v):
+    st = {k: x for k, x in (v.get("status") or {}).items()
+          if k in ("license", "embeddable", "publicStatsViewable", "selfDeclaredMadeForKids", "containsSyntheticMedia")}
+    st["privacyStatus"] = "private"                              # sans « publishAt » = plus de sortie programmée
+    r = A.api("PUT", f"{A.API_D}/videos", params={"part": "status"}, json={"id": v["id"], "status": st})
+    apres = (A.api("GET", f"{A.API_D}/videos", params={"part": "status", "id": v["id"]}).json().get("items") or [{}])[0]
+    return r.status_code == 200 and not (apres.get("status") or {}).get("publishAt")
+
+
 def envoyer():
     sys.path.insert(0, str(Path(__file__).parent))
     import apres_live as A                                  # mêmes réglages et même envoi que les Shorts / reportages
@@ -377,16 +458,17 @@ def envoyer():
     me = A.api("GET", f"{A.API_D}/channels", params={"part": "snippet", "mine": "true"}).json()
     nom = ((me.get("items") or [{}])[0].get("snippet") or {}).get("title", "?")
     print(f"Chaîne de l'autorisation : « {nom} »")
-    # jamais deux fois : même titre déjà sur la chaîne (programmé ou publié) → rien
+    # jamais deux fois ; une version CORRIGÉE remplace l'ancienne tant qu'elle n'est pas sortie
     r = A.api("GET", f"{A.API_D}/channels", params={"part": "contentDetails", "mine": "true"}).json()
     up = r["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
     ids = [x["contentDetails"]["videoId"] for x in A.api("GET", f"{A.API_D}/playlistItems", params={"part": "contentDetails", "playlistId": up, "maxResults": 50}).json().get("items", [])]
-    if ids:
-        for v in A.api("GET", f"{A.API_D}/videos", params={"part": "snippet", "id": ",".join(ids)}).json().get("items", []):
-            if v["snippet"]["title"].strip().lower() == f["titre"][:100].strip().lower():
-                resume(f"### ⏭️ Déjà sur « {nom} » : https://youtu.be/{v['id']} — rien n'est renvoyé.")
-                print(f"Déjà sur la chaîne : https://youtu.be/{v['id']} — rien n'est renvoyé.")
-                return
+    cle = cle_source(f["video"])
+    connus = A.api("GET", f"{A.API_D}/videos", params={"part": "snippet,status", "id": ",".join(ids)}).json().get("items", []) if ids else []
+    double, anciennes = deja_la(connus, f["titre"], lire_suivi().get(cle), f.get("fait_le"), dt.datetime.now(dt.timezone.utc))
+    if double:
+        resume(f"### ⏭️ Déjà sur « {nom} » : https://youtu.be/{double} — rien n'est renvoyé.")
+        print(f"Déjà sur la chaîne : https://youtu.be/{double} — rien n'est renvoyé.")
+        return
     # créneau : celui demandé, sinon le meilleur jour du public (tableau de bord) à l'heure des vidéos
     quand_txt = (os.environ.get("QUAND") or "").strip()
     if quand_txt:
@@ -396,6 +478,9 @@ def envoyer():
             sys.exit(f"::error::Date « {quand_txt} » illisible : écris AAAA-MM-JJ HH:MM (heure de Paris), ex. 2026-12-14 18:30.")
         if quand < dt.datetime.now(A.PARIS) + dt.timedelta(minutes=20):
             sys.exit("::error::La date demandée est passée ou trop proche (au moins 20 min) : rien n'est envoyé.")
+    elif anciennes and quand_iso(anciennes[0]["status"]["publishAt"]) > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=20):
+        quand = quand_iso(anciennes[0]["status"]["publishAt"]).astimezone(A.TZ)
+        print(f"Version corrigée : elle reprend le créneau de l'ancienne ({quand:%d/%m %H:%M})")
     elif f.get("short"):
         quand = creneau_short(A, dt.datetime.now(A.TZ))
         print(f"Créneau Short : {quand:%d/%m %H:%M} ({A.TZ.key})")
@@ -427,6 +512,14 @@ def envoyer():
         A._PL.clear()
         print(f"🎙️ Épisode de podcast → playlist « {A.PLAYLIST_FR} »")
     vid = A.envoyer(str(P / f["video"]), {"titre": f["titre"], "description": f["description"], "tags_yt": tags}, quand)
+    for v in anciennes:                      # seulement APRÈS l'envoi réussi : jamais de créneau laissé vide
+        if deprogrammer(A, v):
+            msg = f"♻ Ancienne version déprogrammée (gardée en privé, à supprimer quand tu veux) : https://youtu.be/{v['id']}"
+        else:
+            msg = f"::warning::ANCIENNE VERSION TOUJOURS PROGRAMMÉE, retire-la dans YouTube Studio : https://youtu.be/{v['id']}"
+        print(msg)
+        resume("- " + msg.replace("::warning::", "⚠ "))
+    noter_suivi(cle, vid)
     note = "pas de miniature dans le résultat"
     if not f.get("short"):
         f["miniature"] = f.get("miniature") or "miniature-ia.jpg"
