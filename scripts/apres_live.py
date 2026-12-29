@@ -209,6 +209,14 @@ def envoyer(fichier, meta, quand, genre="long"):
             print("  référencement : " + " · ".join(n_))
     except Exception as e:  # noqa: BLE001 - jamais bloquant
         print(f"  référencement ignoré ({str(e)[:80]})")
+    if genre == "short":   # cahier des charges Short : voix à -13 LUFS, 4 à 6 hashtags, aucun appel à s'abonner
+        try:
+            import regle_short
+            import son_short
+            meta = {**meta, "description": regle_short.hashtags(meta.get("description", ""), meta.get("tags_yt", []))}
+            print("  " + son_short.normaliser(fichier))
+        except Exception as e:  # noqa: BLE001 - jamais bloquant
+            print(f"  contrôle Short ignoré ({str(e)[:80]})")
     corps = {"snippet": {"title": meta["titre"][:100], "description": meta["description"][:4900], "tags": meta.get("tags_yt", [])[:30],
                          "categoryId": CATEGORIE, "defaultLanguage": CH, "defaultAudioLanguage": CH},
              "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False,

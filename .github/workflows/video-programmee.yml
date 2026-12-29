@@ -64,7 +64,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
-      - run: pip install -q requests pillow && { fc-list | grep -qi "Noto Sans" || { timeout 180 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq --no-install-recommends fonts-noto-core; } >/dev/null 2>&1 || true; }
+      - run: pip install -q requests pillow && { command -v ffmpeg >/dev/null || { timeout 180 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq --no-install-recommends ffmpeg; } >/dev/null 2>&1 || true; } && { fc-list | grep -qi "Noto Sans" || { timeout 180 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq --no-install-recommends fonts-noto-core; } >/dev/null 2>&1 || true; }
       - name: Lire la fiche du dernier résultat (langue → chaîne)
         env:
           GH_TOKEN: ${{ secrets.PUBLI_TOKEN || github.token }}
@@ -103,7 +103,7 @@ jobs:
       QUAND: ${{ inputs.quand }}
     steps:
       - uses: actions/checkout@v5
-      - run: pip install -q requests pillow && { fc-list | grep -qi "Noto Sans" || { timeout 180 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq --no-install-recommends fonts-noto-core; } >/dev/null 2>&1 || true; }
+      - run: pip install -q requests pillow && { command -v ffmpeg >/dev/null || { timeout 180 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq --no-install-recommends ffmpeg; } >/dev/null 2>&1 || true; } && { fc-list | grep -qi "Noto Sans" || { timeout 180 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq --no-install-recommends fonts-noto-core; } >/dev/null 2>&1 || true; }
       - name: Récupérer la vidéo horizontale, sa miniature et sa fiche
         env:
           GH_TOKEN: ${{ secrets.PUBLI_TOKEN || github.token }}
