@@ -37,7 +37,7 @@ on:
     types: [video-programmee]
 
 permissions:
-  contents: read
+  contents: write   # « suivi-premieres » : quelle Première vient de quel enregistrement
   actions: write
 
 env:
