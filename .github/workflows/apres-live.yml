@@ -36,6 +36,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  JOURS_LIVE: ${{ vars.JOURS_LIVE }}                # RÈGLE de publication : jours réservés à tes lives (défaut samedi, dimanche)
+  RELAIS_SHORT: ${{ vars.RELAIS_SHORT }}            # « oui » = Short relais 3 h après sa vidéo longue
+  SHORT_AVANT_LIVE: ${{ vars.SHORT_AVANT_LIVE }}    # « oui » = republier le 🐑 (contraire à la règle)
+  CRENEAUX_PREMIERE_FR: ${{ vars.CRENEAUX_PREMIERE_FR }}   # heures de PIC, lundi → dimanche
+  CRENEAUX_SHORTS_FR: ${{ vars.CRENEAUX_SHORTS_FR }}
   GEMINI_PAYANTE: ${{ secrets.GEMINI_PAYANTE }}   # clé Gemini payante : si présente, seule clé IA utilisée
   IA_MODE: ${{ vars.IA_MODE }}                      # « gratuit » = ignorer la clé payante
   CHAINE: ${{ inputs.chaine || github.event.client_payload.chaine }}
@@ -97,6 +102,10 @@ jobs:
             -p 'publication.json' -p 'programme.json' -p 'short-*.mp4' -p 'reportage-*.mp4' -p 'reportage-*.jpg' -p 'post-moutons.mp4' || true
           [ -s paquet/publication.json ] || { echo "::error::publication.json introuvable dans la release $TAG de $DEPOT"; exit 1; }
           ls -la paquet
+      - name: Heures de pic (tableau de bord)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: 'gh release download "tableau-de-bord-${CHAINE:0:2}" -p tableau.json --clobber 2>/dev/null || echo "Pas encore de tableau de bord : heures par défaut."'
       - name: Envoyer sur YouTube en privé programmé
         env:
           GITHUB_TOKEN: ${{ github.token }}
