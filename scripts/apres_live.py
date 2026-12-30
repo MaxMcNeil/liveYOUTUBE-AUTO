@@ -412,7 +412,7 @@ def programmer():
     reps = [x for x in P["videos"] if x["type"] == "reportage" and x["fichier"] not in fait]
     shorts = [x for x in P["videos"] if x["type"] == "short" and x["fichier"] not in fait]
     dernier_long = None
-    lignes = []
+    lignes, prompts = [], []
     quota_epuise = False
     for x in reps + shorts:
         f = f"paquet/{x['fichier']}"
@@ -458,20 +458,17 @@ def programmer():
             dernier_long = quand
         json.dump(fait, open("paquet/programme.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         note = ""
-        if x.get("type") != "short":   # 🎨 miniature créée par l'IA pour chaque publication (hors Shorts)
-            x["miniature"] = x.get("miniature") or re.sub(r"\.[^.]+$", "", x["fichier"]) + "-miniature.jpg"
-        if x.get("miniature"):
-            if x.get("type") != "short":
-                try:
-                    import miniature_expert
-                    jury = miniature_expert.meilleure(f"paquet/{x['miniature']}", x["titre"], ar=bool(AR), contexte=desc)
-                except Exception as e:  # noqa: BLE001
-                    jury = f"jury miniature indisponible ({str(e)[:80]})"
-                print(f"   {jury}")
         if x.get("miniature") and os.path.exists(f"paquet/{x['miniature']}"):
             r = requests.post(f"{UP}/thumbnails/set", params={"videoId": vid}, headers={"Authorization": f"Bearer {TOK}", "Content-Type": "image/jpeg"},
                               data=open(f"paquet/{x['miniature']}", "rb").read(), timeout=120)
             note = "miniature ✓" if r.status_code == 200 else f"miniature refusée ({r.status_code})"
+        elif x.get("type") != "short":   # 🖼 plus d'image créée par le workflow : le PROMPT à coller, avec le lien Studio
+            try:
+                import miniature_expert
+                prompts.append(miniature_expert.bloc(miniature_expert.prompt_pour(x["titre"], bool(AR), desc, f"paquet/{x.get('prompt_miniature') or '-'}"), vid))
+                note = "miniature à faire (prompt plus bas)"
+            except Exception as e:  # noqa: BLE001
+                print(f"   prompt de miniature non écrit : {str(e)[:120]}")
         p = quand.astimezone(PARIS) if quand else None
         sortie = f"{JOURS[p.weekday()]} {p:%d/%m %H:%M} (Paris)" if p else "privé, sans date"
         lignes.append(f"| {'📼' if x['type'] == 'reportage' else '🎬'} | {x['titre']} | {sortie} | {url} {note} |")
@@ -490,7 +487,7 @@ def programmer():
         print(f"::warning::production.json non écrit ({e})")
     resume(f"### 📅 Programmé sur YouTube ({'Gulf Think-Tank' if AR else 'Le Journal du NON'})", "",
            "| | Titre | Sortie | Lien |", "|---|---|---|---|", *lignes, "",
-           "Vidéos en **privé programmé** : YouTube les publie seul au créneau. Tu peux tout changer dans YouTube Studio.")
+           "Vidéos en **privé programmé** : YouTube les publie seul au créneau. Tu peux tout changer dans YouTube Studio.", *prompts)
 
 
 def poster():

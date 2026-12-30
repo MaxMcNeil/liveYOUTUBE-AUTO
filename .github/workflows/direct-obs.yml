@@ -47,7 +47,7 @@ jobs:
           T=$(mktemp -d)
           gh release download "$TAG" -R "$DEPOT" -p description.txt -D "$T" 2>/dev/null \
             || { gh release download "$TAG" -R "$DEPOT" -p youtube.txt -D "$T" && mv "$T/youtube.txt" "$T/description.txt"; }   # War Room
-          gh release download "$TAG" -R "$DEPOT" -p miniature.jpg -D "$T" || echo "::warning::pas de miniature.jpg dans le paquet : celle de YouTube sera gardée"
+          gh release download "$TAG" -R "$DEPOT" -p miniature.jpg -D "$T" || echo "pas de miniature.jpg dans le paquet : prompt à coller dans le résumé"
           mkdir -p Prerecorded_lives
           python3 - "$T/description.txt" <<'EOF'
           import re, sys
@@ -65,12 +65,12 @@ jobs:
           print("Titre :", titre)
           EOF
           [ -f "$T/miniature.jpg" ] && cp "$T/miniature.jpg" Prerecorded_lives/input_METADATA_miniature.jpg || true
-          # 🖼️ JURY MINIATURE (expert du taux de clic sur téléphone) : faible → remplacée par une meilleure, la meilleure part
-          if [ -f Prerecorded_lives/input_METADATA_miniature.jpg ]; then
-            pip install -q requests pillow >/dev/null 2>&1 || true
-            TITRE=$(sed -n 's/^Titre: //p' Prerecorded_lives/input_METADATA_obs.txt)
-            R=$(cd scripts && python3 miniature_expert.py ../Prerecorded_lives/input_METADATA_miniature.jpg "$TITRE" 2>&1 | tail -1) || true
-            echo "JURY=$R" >> "$GITHUB_ENV"; echo "$R"
+          # 🖼 pas d'image dans le paquet : le PROMPT à coller dans Gemini (celui du paquet, sinon écrit ici) → résumé du run
+          if [ ! -f Prerecorded_lives/input_METADATA_miniature.jpg ]; then
+            gh release download "$TAG" -R "$DEPOT" -p prompt-miniature.txt -D "$T" 2>/dev/null || {
+              pip install -q requests >/dev/null 2>&1 || true
+              (cd scripts && python3 miniature_expert.py "$(sed -n 's/^Titre: //p' ../Prerecorded_lives/input_METADATA_obs.txt)" "$(head -c 3000 "$T/description.txt")") > "$T/prompt-miniature.txt" || true; }
+            { echo "### 🖼 Miniature à faire : copie ce prompt dans Gemini"; echo "Sans miniature, YouTube affiche une image au hasard."; echo '```'; cat "$T/prompt-miniature.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           fi
           # heure annoncée (Paris) : celle donnée, sinon ~1 h 15 après maintenant (au quart d'heure)
           python3 - <<'EOF' >> "$GITHUB_ENV"
@@ -127,5 +127,4 @@ jobs:
             [ -n "$ID" ] && echo "- page du direct : https://youtu.be/$ID"
             echo "- dans OBS : Manage Broadcast → Select Existing Broadcast → cette annonce → Select broadcast and start streaming"
             echo "- titre, description, miniature, catégorie Actualités et politique : posés"
-            [ -n "${JURY:-}" ] && echo "- miniature : $JURY"
           } >> "$GITHUB_STEP_SUMMARY"

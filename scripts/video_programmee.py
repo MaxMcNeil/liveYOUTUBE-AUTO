@@ -109,7 +109,7 @@ def source_montage():
     if court:
         mini = None                             # un Short n'a pas de miniature 16:9
     sans = os.environ.get("SANS_VIDEO") == "1"                  # job « direct » : seulement la fiche (le direct télécharge sa verticale)
-    pats = ([video] if video and not sans else []) + ([mini] if mini and video and not sans else []) + (["PLAN.md"] if "PLAN.md" in noms else [])
+    pats = ([video] if video and not sans else []) + ([mini] if mini and video and not sans else []) + [n for n in ("PLAN.md", "prompt-miniature.txt") if n in noms]
     if pats:
         gh("release", "download", rel["tag_name"], "--repo", repo, "--dir", str(P), "--clobber", *sum([["-p", x] for x in pats], []))
     f = fiche_plan((P / "PLAN.md").read_text(encoding="utf-8")) if (P / "PLAN.md").exists() else {"titre": "", "description": "", "tags": [], "langue": ""}
@@ -130,7 +130,7 @@ def source_faceless():
     minis = sorted(n for n in noms if re.match(r"^miniature-premiere.*\.jpg$", n))
     mini = minis[-1] if minis else None
     sans = os.environ.get("SANS_VIDEO") == "1"
-    pats = ([video] if video and not sans else []) + ([mini] if mini and video and not sans else []) + (["youtube-metadata.txt"] if "youtube-metadata.txt" in noms else [])
+    pats = ([video] if video and not sans else []) + ([mini] if mini and video and not sans else []) + [n for n in ("youtube-metadata.txt", "prompt-miniature.txt") if n in noms]
     if pats:
         gh("release", "download", "out-explainer", "--repo", repo, "--dir", str(P), "--clobber", *sum([["-p", x] for x in pats], []))
     meta = P / "youtube-metadata.txt"
@@ -179,7 +179,7 @@ def preparer():
     json.dump(f, open(P / "fiche.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     with open(os.environ.get("GITHUB_ENV", "/dev/null"), "a") as e:
         e.write(f"CHAINE={langue}\nHORIZONTALE={'1' if video else ''}\nVERTICALE={'1' if vertical else ''}\n")
-    print(f"✓ {origine}\n  titre : {f['titre']}\n  langue : {langue} · {len(f['tags'])} mot(s)-clé(s) · miniature : {mini or 'aucune'}"
+    print(f"✓ {origine}\n  titre : {f['titre']}\n  langue : {langue} · {len(f['tags'])} mot(s)-clé(s) · miniature : {mini or 'à faire (prompt)'}"
           f"\n  {'Short' if f.get('short') else 'horizontale (Première)'} : {'oui' if video else 'non'} · verticale (direct) : {'oui' if vertical else 'non'}")
 
 
@@ -508,22 +508,15 @@ def envoyer():
         print(msg)
         resume("- " + msg.replace("::warning::", "⚠ "))
     noter_suivi(cle, vid)
-    note = "pas de miniature dans le résultat"
-    if not f.get("short"):
-        f["miniature"] = f.get("miniature") or "miniature-ia.jpg"
-    if f.get("miniature"):
-        try:   # 🎨 miniature CRÉÉE par l'IA image (et jugée) avant de partir — jamais bloquant
-            if f.get("short"):
-                raise ValueError("Short : YouTube affiche une image de la vidéo")
-            if f.get("miniature_visage") and (P / f["miniature"]).exists():
-                raise ValueError("👤 visage de la vidéo commentée gardé tel quel — aucune scène créée par l'IA à la place")
+    note = "Short : YouTube affiche une image de la vidéo" if f.get("short") else "miniature à faire (prompt ci-dessous)"
+    if not f.get("short") and not (f.get("miniature") and (P / f["miniature"]).exists()):
+        try:   # 🖼 plus d'image créée par le workflow : le PROMPT à coller, avec le lien direct dans Studio — jamais bloquant
             import miniature_expert
-            jury = miniature_expert.meilleure(P / f["miniature"], f["titre"], ar=f.get("langue") == "ar",
-                                              contexte=f"{f.get('description', '')} {', '.join(f.get('tags') or [])}")
+            resume(miniature_expert.bloc(miniature_expert.prompt_pour(
+                f["titre"], f.get("langue") == "ar", f"{f.get('description', '')} {', '.join(f.get('tags') or [])}",
+                P / "prompt-miniature.txt"), vid))
         except Exception as e:  # noqa: BLE001
-            jury = str(e) if str(e).startswith("👤") else f"jury miniature indisponible ({str(e)[:80]})"
-        print(f"   {jury}")
-        resume(f"- {jury}")
+            print(f"   prompt de miniature non écrit : {str(e)[:120]}")
     if f.get("miniature") and (P / f["miniature"]).exists():
         r = A.requests.post(f"{A.UP}/thumbnails/set", params={"videoId": vid},
                             headers={"Authorization": f"Bearer {A.TOK}", "Content-Type": "image/jpeg"},
