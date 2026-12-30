@@ -99,7 +99,7 @@ jobs:
         run: |
           mkdir -p paquet
           gh release download "$TAG" --repo "$DEPOT" --dir paquet --clobber \
-            -p 'publication.json' -p 'programme.json' -p 'short-*.mp4' -p 'reportage-*.mp4' -p 'reportage-*.jpg' -p 'post-moutons.mp4' || true
+            -p 'publication.json' -p 'programme.json' -p 'short-*.mp4' -p 'reportage-*.mp4' -p 'reportage-*.jpg' -p '*.prompt-miniature.txt' -p 'post-moutons.mp4' || true
           [ -s paquet/publication.json ] || { echo "::error::publication.json introuvable dans la release $TAG de $DEPOT"; exit 1; }
           ls -la paquet
       - name: Heures de pic (tableau de bord)
