@@ -82,6 +82,8 @@ def fiche_plan(md):
     desc = corps + ("\n\n" + chap if chap else "")
     f = fiche_texte(f"Titre: {titre}\nLangue: {langue}\nTags: {tags}\nDescription :\n{desc}\n")
     f["podcast"] = podcast
+    # miniature faite avec le visage de la personne de la vidéo commentée : gardée telle quelle (30/12/2026)
+    f["miniature_visage"] = bool(re.search(r"\*\*Miniature\*\*[ \t]*:.*visage de la vidéo commentée", yt))
     return f
 
 
@@ -513,11 +515,13 @@ def envoyer():
         try:   # 🎨 miniature CRÉÉE par l'IA image (et jugée) avant de partir — jamais bloquant
             if f.get("short"):
                 raise ValueError("Short : YouTube affiche une image de la vidéo")
+            if f.get("miniature_visage") and (P / f["miniature"]).exists():
+                raise ValueError("👤 visage de la vidéo commentée gardé tel quel — aucune scène créée par l'IA à la place")
             import miniature_expert
             jury = miniature_expert.meilleure(P / f["miniature"], f["titre"], ar=f.get("langue") == "ar",
                                               contexte=f"{f.get('description', '')} {', '.join(f.get('tags') or [])}")
         except Exception as e:  # noqa: BLE001
-            jury = f"jury miniature indisponible ({str(e)[:80]})"
+            jury = str(e) if str(e).startswith("👤") else f"jury miniature indisponible ({str(e)[:80]})"
         print(f"   {jury}")
         resume(f"- {jury}")
     if f.get("miniature") and (P / f["miniature"]).exists():
