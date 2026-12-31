@@ -67,6 +67,8 @@ jobs:
           echo "### 🛑 Direct de vidéo préenregistrée bloqué (chaîne $CHAINE) : depuis le 30/11, les directs lancés par les workflows (vidéos préenregistrées) ont fait chuter la portée des vrais directs. Les directs se font à la main, en vrai direct (OBS). Pour réactiver plus tard (Termux) : gh variable set LIVES_AUTO_FR (ou LIVES_AUTO_AR) -b oui -R MaxMcNeil/liveYOUTUBE-AUTO" >> "$GITHUB_STEP_SUMMARY"
           exit 1
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
       - id: q
         env:
           QUAND: ${{ inputs.quand }}
@@ -87,6 +89,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -150,6 +154,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -301,6 +307,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
