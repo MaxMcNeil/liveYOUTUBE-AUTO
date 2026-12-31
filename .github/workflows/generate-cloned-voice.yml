@@ -42,6 +42,8 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
       - name: Découpage du texte
         run: |
           python3 scripts/split_text.py "${{ inputs.text_file }}" \
@@ -93,6 +95,8 @@ jobs:
         index: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
       - uses: actions/download-artifact@v4
         with:
           name: chunks-plan
@@ -129,6 +133,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
       - name: Télécharge tous les morceaux générés
         uses: actions/download-artifact@v4
         with:

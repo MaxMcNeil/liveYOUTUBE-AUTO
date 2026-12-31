@@ -48,6 +48,8 @@ jobs:
         chaine: ${{ github.event_name == 'schedule' && fromJSON('["fr","ar"]') || fromJSON(startsWith(inputs.chaine, 'ar') && '["ar"]' || '["fr"]') }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.run_attempt > 1 && github.event.repository.default_branch || '' }}   # « Re-run » : reprend le code à jour, jamais l'ancien
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
