@@ -17,7 +17,7 @@ on:
         description: "Release du paquet (description.txt + miniature.jpg)"
         required: true
       quand:
-        description: "Heure du direct (heure de Paris, ex. 21:30) — vide = dans environ 1 h 15"
+        description: "Heure du direct, heure de Paris : 21:30 (prochain 21 h 30) ou avec le jour : 02/01 20:00 — vide = dans environ 1 h 15"
         default: ""
 
 concurrency:
@@ -80,8 +80,15 @@ jobs:
           from zoneinfo import ZoneInfo
           tz = ZoneInfo("Europe/Paris"); now = dt.datetime.now(tz)
           q = (os.environ.get("QUAND") or "").strip()
+          j = re.match(r"^(\d{1,2})/(\d{1,2})(?:/\d{4})?\s+(?:à\s+)?(\d{1,2})[:hH](\d{2})?$", q)   # avec le jour : annonce faite la veille
           m = re.match(r"^(\d{1,2})[:hH](\d{2})?$", q)
-          if m:
+          if j:
+              t = dt.datetime(now.year, int(j[2]), int(j[1]), int(j[3]), int(j[4] or 0), tzinfo=tz)
+              if t < now - dt.timedelta(days=30):   # « 02/01 » écrit fin décembre
+                  t = t.replace(year=now.year + 1)
+              if t < now - dt.timedelta(minutes=5):
+                  raise SystemExit(f"Date déjà passée : {t:%d/%m à %H:%M}")
+          elif m:
               t = now.replace(hour=int(m.group(1)), minute=int(m.group(2) or 0), second=0, microsecond=0)
               if t < now - dt.timedelta(minutes=5):
                   t += dt.timedelta(days=1)
