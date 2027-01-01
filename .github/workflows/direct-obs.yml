@@ -86,7 +86,7 @@ jobs:
               t = dt.datetime(now.year, int(j[2]), int(j[1]), int(j[3]), int(j[4] or 0), tzinfo=tz)
               if t < now - dt.timedelta(days=30):   # « 02/01 » écrit fin décembre
                   t = t.replace(year=now.year + 1)
-              if t < now - dt.timedelta(minutes=5):
+              if t < now - dt.timedelta(minutes=5) or t > now + dt.timedelta(days=300):
                   raise SystemExit(f"Date déjà passée : {t:%d/%m à %H:%M}")
           elif m:
               t = now.replace(hour=int(m.group(1)), minute=int(m.group(2) or 0), second=0, microsecond=0)
