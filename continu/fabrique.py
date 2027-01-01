@@ -60,6 +60,9 @@ CHOC = re.compile(r"(scandale|enqu[êe]te|mis en examen|condamn|fraude|milliard|
                   r"cour des comptes|conseil d.[ée]tat|lobby|conflit d.int[ée]r[êe]t|ill[ée]gal|abus)", re.I)
 
 
+SANS_FILTRE = [{"category": c, "threshold": "BLOCK_NONE"} for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")]
+
+
 def get(url, timeout=12):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -145,7 +148,7 @@ def _gemini(prompt, k):
     refus = False
     for modele in ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"):
         try:
-            corps = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+            corps = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "safetySettings": SANS_FILTRE,
                                 "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"}}).encode()
             req = urllib.request.Request(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{modele}:generateContent",
@@ -167,7 +170,7 @@ def _ia_gratuite(prompt):
     if k:
         for modele in ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"):
             try:
-                corps = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                corps = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "safetySettings": SANS_FILTRE,
                                     "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"}}).encode()
                 req = urllib.request.Request(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{modele}:generateContent?key={k}",
