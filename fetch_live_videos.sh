@@ -110,7 +110,7 @@ echo "$n vidéo(s) prête(s)."
 # source choisie. La langue est ÉCOUTÉE (Whisper « tiny », gratuit, hors ligne) à 3 moments de chaque vidéo : si elle ne
 # correspond pas à la chaîne, le direct n'est pas lancé. Si l'outil ne s'installe pas, avertissement (le direct n'est pas bloqué).
 ATTENDUE="${CHAINE:-fr}"
-if timeout 300 pip install -q --break-system-packages faster-whisper >/dev/null 2>&1 || timeout 300 pip install -q faster-whisper >/dev/null 2>&1; then
+if timeout 300 pip install -q --break-system-packages faster-whisper "av<17" >/dev/null 2>&1 || timeout 300 pip install -q faster-whisper "av<17" >/dev/null 2>&1; then
   while IFS= read -r v; do
     d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$v" | cut -d. -f1); d=${d:-60}
     langs=""
